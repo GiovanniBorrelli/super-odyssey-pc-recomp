@@ -2576,10 +2576,10 @@ static void action_guide_section(void) {
     const char *value = st == 1 ? "Adding..." : st == 2 ? "Added" : st == -1 ? "Failed" : have ? "Installed" : "Not installed";
     char desc[700];
     snprintf(desc, sizeof desc, "%s%s%s",
+             st == -1 ? why : "", st == -1 ? "\n\n" : "",
              tr("The game's Action Guide (pause menu) opens in your web browser. It comes out of your game file: if it's "
-                "missing, choose the game file here (the base game's or the update's) and only the guide is added - "
-                "no setup, nothing else changes. Some copies of the game leave the guide out."),
-             st == -1 ? "\n\n" : "", st == -1 ? why : "");
+                "missing, choose the base game's file here and only the guide is added - no setup, nothing else changes. "
+                "Some copies of the game leave the guide out."));
     if (opt_action(have ? "Add the Action Guide again" : "Add the Action Guide", value, desc) && st != 1)
         SDL_RunOnMainThread(man_ask_game, NULL, false);
 }
@@ -2640,7 +2640,7 @@ static void tab_system(float scale) {
             settings_save();
     }
 
-    if (!g_setup.load()) action_guide_section();
+    action_guide_section();
 
     opt_section("Interface");
     if (opt_toggle("Reduce menu animations", &g_settings.reduce_motion, false,
@@ -3328,6 +3328,12 @@ extern "C" void menu_notice_run(const char *title, const char *text) {
     }
     g_note = 0;
     input_reset();  // (the button that closed it doesn't reach the game)
+}
+
+// (any thread) the notice closed without the player's OK: the guide's page did what it was open for
+extern "C" void menu_notice_close(void) {
+    int shown = 1;
+    g_note.compare_exchange_strong(shown, 2);
 }
 
 // Game thread (runtime/hle/swkbd.c): show the dialog, re-present the last frame until it's answered.
