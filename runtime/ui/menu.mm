@@ -387,7 +387,8 @@ static ImGuiKey key_from_pad(SDL_JoystickID pad, Uint8 b) {
 // they last used a controller.
 static std::atomic<int> g_kbd{0};  // 1 open, 2 confirmed, 3 cancelled
 static std::atomic<bool> g_last_pad{false};
-static char g_kbd_text[96];
+static char g_kbd_text[96], g_kbd_title[128];
+static std::atomic<unsigned> g_kbd_asked{0};  // which question this is: the next one may follow before a frame without any
 static int g_kbd_max = 8;
 // A notice the game thread waits on in menu_notice_run, like the name entry (runtime/hle/applets.c: a system applet
 // this version has nothing to show for)
@@ -3262,18 +3263,24 @@ static void keyboard_draw(ImGuiIO &io, float scale) {
     ImGui::Begin("##kbd", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                     ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PushFont(g_font_big);
-    ImGui::TextUnformatted(tr("Enter your name"));
+    ImGui::TextUnformatted(g_kbd_title[0] ? g_kbd_title : tr("Enter your name"));
     ImGui::PopFont();
-    static bool was_open, was_pad;
-    bool pad = g_last_pad.load(), appearing = !was_open || pad != was_pad;  // (switching device: focus the new one)
-    was_open = true, was_pad = pad;
+    static unsigned was_asked;
+    static bool was_pad;
+    unsigned asked = g_kbd_asked.load();
+    bool pad = g_last_pad.load(), appearing = asked != was_asked || pad != was_pad;  // (switching device: focus the new one)
+    was_asked = asked, was_pad = pad;
     if (!pad) {  // keyboard: type straight into the field
         if (appearing) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(-1);
         ImGui::PushFont(g_font_big);
+        // (a field of its own for each question: the one being typed in keeps its text, so a server's port, asked right
+        // after its address, got the address again - "127.0" - and no server was reached: #288)
+        ImGui::PushID((int)asked);
         ImGui::InputText("##name", g_kbd_text, (size_t)(g_kbd_max * 4 + 1 < (int)sizeof g_kbd_text ? g_kbd_max * 4 + 1 : sizeof g_kbd_text),
                          ImGuiInputTextFlags_CallbackCharFilter,
                          [](ImGuiInputTextCallbackData *d) -> int { return d->EventChar < 0x20 ? 1 : 0; });
+        ImGui::PopID();
         ImGui::PopFont();
         if ((int)strlen(g_kbd_text) > g_kbd_max) g_kbd_text[g_kbd_max] = 0;
         ImGui::TextDisabled(tr_fmt("Enter  confirm      Esc  cancel      (%d / %d)"), (int)strlen(g_kbd_text), g_kbd_max);
@@ -3282,7 +3289,6 @@ static void keyboard_draw(ImGuiIO &io, float scale) {
         if (r) g_kbd = r > 0 ? 2 : 3;  // (Start / + confirms in menu_handle_event too)
     }
     ImGui::End();
-    if (g_kbd.load() != 1) was_open = false;
 }
 
 static void notice_draw(ImGuiIO &io, float scale) {
@@ -3338,11 +3344,15 @@ extern "C" void menu_notice_close(void) {
 
 // Game thread (runtime/hle/swkbd.c): show the dialog, re-present the last frame until it's answered.
 // Returns 1 confirmed (out = text, UTF-8), 0 cancelled.
-extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, int cap) {
+// `title`: what it asks for, or NULL for a name. The longest answer is the field itself: an online server's address is
+// allowed 50 characters, and a limit past 23 used to be taken for a broken one and became 8 (#288: "127.0.0.").
+extern "C" int menu_keyboard_run(const char *title, const char *initial, int max_len, char *out, int cap) {
     extern void backend_represent(void);
     snprintf(g_kbd_text, sizeof g_kbd_text, "%s", initial ? initial : "");
-    g_kbd_max = max_len > 0 && max_len < (int)sizeof g_kbd_text / 4 ? max_len : 8;
+    snprintf(g_kbd_title, sizeof g_kbd_title, "%s", title ? title : "");
+    g_kbd_max = max_len <= 0 ? 8 : max_len < (int)sizeof g_kbd_text ? max_len : (int)sizeof g_kbd_text - 1;
     input_reset();
+    g_kbd_asked++;
     g_kbd = 1;
     // (test) ODYSSEY_KBD_AUTO=<text>: answer at once
     if (getenv("ODYSSEY_KBD_AUTO")) { snprintf(g_kbd_text, sizeof g_kbd_text, "%s", getenv("ODYSSEY_KBD_AUTO")); g_kbd = 2; }
