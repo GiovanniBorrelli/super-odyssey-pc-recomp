@@ -13,7 +13,8 @@
 // calls odyssey_exit_row_select in place of the game's exeSelect): a step past Options, or up from Continue, lands on
 // the row (the game's own step is undone); on the row the game still runs its list on Options, unseen, and a step
 // from there is turned into the step the row makes (up: Options; down: Continue). A on the row: the game's decide
-// reaction (its sound and rumble) and the question. B / + close the menu as from any row.
+// reaction (its sound and rumble) and the question. B / + close the menu as from any row (exeSelect then puts the
+// index on Continue: not a step, rs::isTriggerUiCancel / isTriggerUiPause tell it apart).
 //
 // MenuSelectParts (the same in both versions): its layout actor at +0x10, the count +0x18, the selected index +0x1c,
 // the parts +0x28 (by part number), the cursor's layout actor +0x30.
@@ -39,6 +40,7 @@ typedef struct {
     uint64_t start_action;       // al::startAction(IUseLayoutAction *, const char *, const char *)
     uint64_t set_font, set_font_size;  // nn::ui2d::TextBox::SetFont(const nn::font::Font *), ::SetFontSize(const Size &)
     uint64_t trigger_decide;     // rs::isTriggerUiDecide(const al::IUseSceneObjHolder *)
+    uint64_t trigger_cancel, trigger_pause;  // rs::isTriggerUiCancel / isTriggerUiPause (B / +: exeSelect leaves)
     uint64_t hit_reaction;       // al::startHitReaction(const al::LayoutActor *, const char *, const char *)
     uint64_t mario_index;        // MenuSelectParts::startActionMarioSelectIndex (Mario's pose for the selected row)
     uint64_t language;           // al::getLanguageString()
@@ -48,13 +50,13 @@ typedef struct {
 } ExitAddrs;
 static const ExitAddrs k_v100 = {
     0x70008b2a24ull, 0x70008b2a68ull, 0x70008b264cull, 0x70008b2774ull, 0x70008b3820ull, 0x70008b22e4ull, 0x70008b2110ull, 0x70008b0b0cull,
-    0x7000b0e6c4ull, 0x7000b0e864ull, 0x7000575ba8ull, 0x70008b1684ull, 0x70001f978cull, 0x70009388bcull,
+    0x7000b0e6c4ull, 0x7000b0e864ull, 0x7000575ba8ull, 0x7000575c40ull, 0x7000575d18ull, 0x70008b1684ull, 0x70001f978cull, 0x70009388bcull,
     0x70018af570ull, 0x70018af55cull, 0x700181c5bcull, 0x700182b984ull, 0x700182b99bull, 0x700182c7acull,
     0x70001f9f34ull,
 };
 static const ExitAddrs k_v141 = {
     0x7000631070ull, 0x70006310c0ull, 0x7000630cf0ull, 0x7000630e30ull, 0x70006314e0ull, 0x7000630be0ull, 0x7000630a30ull, 0x700062f120ull,
-    0x7000908464ull, 0x7000908604ull, 0x700051d1e0ull, 0x700062fb50ull, 0x70001d7290ull, 0x70006a5ab0ull,
+    0x7000908464ull, 0x7000908604ull, 0x700051d1e0ull, 0x700051d280ull, 0x700051d320ull, 0x700062fb50ull, 0x70001d7290ull, 0x70006a5ab0ull,
     0x7000ec8288ull, 0x7000ec8270ull, 0x7000e75a89ull, 0x7000e846eeull, 0x7000e846f5ull, 0x7000e53f83ull,
     0x70001d7a10ull,
 };
@@ -231,10 +233,16 @@ void odyssey_exit_row_select(Cpu *c, uint64_t self, GuestFn orig) {
     place(c, self);  // (each frame: 1.4.1 moves its rows as Playing in VR shows or not)
     int before = I32(self + 0x1c);
     if (!g_mine) {
+        // B or + leaves the menu: exeSelect puts the index on Continue (its +0x38) and decides it. From Options that
+        // looked like a step down past the end - the row was selected and the game "decided" Options: B opened Options
+        // instead of closing the menu (Deck, 2026-12-12). Only a step is a wrap.
+        uint64_t lay = U64(self + 0x10);
+        bool leaving = lay && ((guest_fn(c, g_a->trigger_cancel, lay + 0x38, 0, 0, 0) & 1) ||
+                               (guest_fn(c, g_a->trigger_pause, lay + 0x38, 0, 0, 0) & 1));
         orig(c);
         int after = I32(self + 0x1c);
         bool down_wrap = before == n - 1 && after == 0, up_wrap = before == 0 && after == n - 1;
-        if (down_wrap || up_wrap) {  // past the ends: the row (the game's index stays on Options, unseen)
+        if (!leaving && (down_wrap || up_wrap)) {  // past the ends: the row (the game's index stays on Options, unseen)
             action(c, item(self, after), g_a->str_wait);
             I32(self + 0x1c) = n - 1;
             guest_fn(c, g_a->mario_index, self, 0, 0, 0);

@@ -321,11 +321,12 @@ static const struct { int code, bit; } k_menu_mouse[] = {
     {BIND_MOUSE_LEFT, BIND_A}, {BIND_MOUSE_RIGHT, BIND_B}, {BIND_MOUSE_X1, BIND_B}};
 static uint8_t menu_mouse_latch[3];          // the button each mouse button gives while held: bit + 1, 0xff none, 0 up
 #define LATCH_MAP 0xfe                       // (the left button held on the map: a tap or a drag, below)
-// The map and the left button (#130): a tap (let go within MAP_TAP_NS, moved under MAP_TAP_MOVE layout units) is A for
-// MAP_TAP_HOLD_NS after it is let go; held longer or moved further, the pointer's movement is the left stick - the map
-// follows the hand, as if dragged.
-#define MAP_TAP_NS 450000000ull
-#define MAP_TAP_MOVE 10.0f
+// The map and the left button (#130): a click is A for MAP_TAP_HOLD_NS after it is let go - travel to what the cursor
+// is on -, however long it was held; once the pointer has moved MAP_TAP_MOVE layout units from where it went down, the
+// press is a drag: the pointer's movement is the left stick (the map follows the hand) and letting go does nothing. (A
+// Steam Deck touchpad click moves the pointer a little as the pad is pressed: 10 units and a 450 ms limit made most
+// of its clicks drags - no travel, Deck 2026-12-12.) Each press logs what it was.
+#define MAP_TAP_MOVE 28.0f
 #define MAP_TAP_HOLD_NS 90000000ull
 static _Atomic uint64_t map_tap_until_ns;    // the tap's A, held until then
 static uint64_t map_press_ns;                // the left button went down on the map then
@@ -418,8 +419,11 @@ static uint64_t menu_mouse_bits(void) {
     for (int i = 0; i < 3; i++) {
         uint8_t *l = &menu_mouse_latch[i];
         if (!held_key(k_menu_mouse[i].code)) {
-            if (*l == LATCH_MAP) {  // let go on the map: a tap warps; the end of a drag does nothing
-                if (!map_dragging && now - map_press_ns < MAP_TAP_NS) atomic_store(&map_tap_until_ns, now + MAP_TAP_HOLD_NS);
+            if (*l == LATCH_MAP) {  // let go on the map: a click warps; the end of a drag does nothing
+                float dx = atomic_load(&pointer_lx) - map_press_x, dy = atomic_load(&pointer_ly) - map_press_y;
+                LOG("[input] map click: %s (held %llu ms, moved %.0f)\n", map_dragging ? "a drag - the map moved" : "travel (A)",
+                    (unsigned long long)((now - map_press_ns) / 1000000), sqrtf(dx * dx + dy * dy));
+                if (!map_dragging) atomic_store(&map_tap_until_ns, now + MAP_TAP_HOLD_NS);
                 map_dragging = false;
                 atomic_store(&map_drag_lx, 0), atomic_store(&map_drag_ly, 0);
             }
@@ -429,7 +433,9 @@ static uint64_t menu_mouse_bits(void) {
             bool focus_click = now - atomic_load(&window_focus_ns) < 300000000ull;
             extern bool odyssey_map_open(void);  // (runtime/hle/odyssey_pointer.c)
             *l = focus_click || !in_game_menu() ? 0xff : i == 0 && odyssey_map_open() ? LATCH_MAP : (uint8_t)(k_menu_mouse[i].bit + 1);
-            if (getenv("ODYSSEY_LOG_MOUSE")) LOG("[input] menu mouse %d down: latch %#x (map %d)\n", i, *l, odyssey_map_open());
+            if (getenv("ODYSSEY_LOG_MOUSE") || (i == 0 && odyssey_map_open()))  // (the map: always - what a click did)
+                LOG("[input] menu mouse %d down: %s (map %d)\n", i, *l == 0xff ? (focus_click ? "the window's focus click: ignored" :
+                    "not a menu") : *l == LATCH_MAP ? "the map's click or drag" : "a menu button", odyssey_map_open());
             if (*l == LATCH_MAP) {
                 map_press_ns = now, map_dragging = false;
                 map_press_x = atomic_load(&pointer_lx), map_press_y = atomic_load(&pointer_ly);
@@ -515,7 +521,7 @@ static void map_drag_frame(uint64_t now) {
     }
     if (!map_dragging) {
         float dx = x - map_press_x, dy = y - map_press_y;
-        if (now - map_press_ns >= MAP_TAP_NS || dx * dx + dy * dy > MAP_TAP_MOVE * MAP_TAP_MOVE) map_dragging = true, last = 0;
+        if (dx * dx + dy * dy > MAP_TAP_MOVE * MAP_TAP_MOVE) map_dragging = true, last = 0;
         if (!map_dragging) return;
     }
     if (!last || now - last > 200000000ull) { last = now, lx = x, ly = y; return; }
@@ -1516,6 +1522,9 @@ void input_handle_event(const SDL_Event *e) {
             bool real = fabsf(e->motion.xrel) + fabsf(e->motion.yrel) > 2 &&
                         plat_now_ns() - atomic_load(&pointer_mode_ns) > 150000000ull;
             if (real) pointer_note_device(false);  // (first: the pointer is then the device in use as it moves)
+            // ... and in the game's menus the prompts are the mouse's (#130: a Deck touchpad moving the pointer on the
+            // map showed the controller's Warp button, not the click's; a click or a pad button changes them as before)
+            if (real && in_game_menu()) kbprompts_note_device(true);
             pointer_motion(SDL_GetWindowFromID(e->motion.windowID), e->motion.x, e->motion.y, real);
         }
         if (mouse_held) {
@@ -1541,12 +1550,13 @@ void input_handle_event(const SDL_Event *e) {
             pointer_note_device(false);
         }
         break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:
-        input_reset();
+    case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED: {
+        static int nlog;  // (a focus change drops held keys and makes the next click a focus click: logged, it explains a lost press)
+        if (nlog++ < 40) LOG("[input] window focus %s\n", e->type == SDL_EVENT_WINDOW_FOCUS_LOST ? "lost" : "gained");
+        if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) input_reset();
+        else atomic_store(&window_focus_ns, plat_now_ns());  // (the click that brings the window to the front isn't a menu press)
         break;
-    case SDL_EVENT_WINDOW_FOCUS_GAINED:  // (the click that brings the window to the front isn't a menu press)
-        atomic_store(&window_focus_ns, plat_now_ns());
-        break;
+    }
     }
 }
 
@@ -1566,7 +1576,7 @@ static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 // "frame:sdlpad:<button>:frames" / "frame:sdlkey:<key>:frames" hold a controller button / key as real events (down
 //   at frame, up `frames` later): they reach menus and the on-screen keyboard first, as a player's would.
 // "frame:sdldrag:<x0>/<y0>/<x1>/<y1>:frames" holds the left mouse button from window point x0, y0 and moves the
-//   pointer to x1, y1 over `frames`, letting go there (the map dragged, #130).
+//   pointer to x1, y1 over `frames`, letting go there (the map dragged, #130); "sdlmove" the same without the button.
 // "frame:shot:<name>" saves the window (game + menus) to build/<name>.png.
 // "frame:sdlclick:<x>/<y>:frames" moves the pointer to window point x, y and holds the left mouse button there (down at
 //   frame, up `frames` later) as real events - a player's click on the overlay menu (#108).
@@ -1615,7 +1625,7 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
         SDL_PushEvent(&e);
         return;
     }
-    if (!strcmp(dev, "sdldrag")) {  // (x0/y0/x1/y1: the left button held from the first point, moved to the second)
+    if (!strcmp(dev, "sdldrag") || !strcmp(dev, "sdlmove")) {  // (x0/y0/x1/y1: from the first point to the second; sdldrag with the left button held)
         float x0, y0, x1, y1;
         if (sscanf(arg, "%f/%f/%f/%f", &x0, &y0, &x1, &y1) != 4 || frame < start || frame > start + len) return;
         extern SDL_Window *ui_window(void);
@@ -1625,7 +1635,7 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
         e.motion.which = TEST_DEVICE, e.motion.windowID = wid, e.motion.x = x, e.motion.y = y;
         e.motion.xrel = len ? (x1 - x0) / len : 0, e.motion.yrel = len ? (y1 - y0) / len : 0;
         SDL_PushEvent(&e);
-        if (frame != start && frame != start + len) return;
+        if ((frame != start && frame != start + len) || !strcmp(dev, "sdlmove")) return;
         memset(&e, 0, sizeof e);
         e.type = frame == start ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
         e.button.which = TEST_DEVICE, e.button.windowID = wid, e.button.button = SDL_BUTTON_LEFT, e.button.down = frame == start;
@@ -1687,7 +1697,8 @@ static void host_test_frame(uint64_t frame) {
             char dev[12] = "", name[400] = "";
             if (sscanf(tok, "%lu:%11[a-z]:%399[^:]:%lu", &start, dev, name, &len) < 3) continue;
             if (!strcmp(dev, "type") || !strcmp(dev, "sdlpad") || !strcmp(dev, "sdlkey") || !strcmp(dev, "shot") ||
-                !strcmp(dev, "quit") || !strcmp(dev, "sdlclick") || !strcmp(dev, "sdldrag")) {
+                !strcmp(dev, "quit") || !strcmp(dev, "sdlclick") || !strcmp(dev, "sdldrag") ||
+                !strcmp(dev, "sdlmove")) {
                 test_push(frame, start, len, dev, name);
                 continue;
             }
