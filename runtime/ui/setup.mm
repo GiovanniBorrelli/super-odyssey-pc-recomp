@@ -523,6 +523,10 @@ static void *work(void *) {
                  "scanning or blocking it. Add the game's folder to your antivirus' exclusions (Windows Security: Virus & "
                  "threat protection > Manage settings > Exclusions; also Controlled folder access, if it is on) and press "
                  "Install again.");
+        else if (strstr(why, "the compiler crashed"))  // (#285: gamebuild.c compiler_crashed, three tries)
+            fail("The game code didn't build", "The compiler crashed three times on the same file: usually the PC's "
+                 "memory or an unstable CPU under full load (an overclock?), not free space. Try again; if it happens "
+                 "again, report it with SuperOdysseyRecomp.log.");
         else
             fail("The game code didn't build", "Make sure there's about 2 GB free and try again. If it happens again, "
                  "report it with SuperOdysseyRecomp.log.");

@@ -2,6 +2,8 @@
 
 - **PC Settings showed a ghost of the full settings menu** as it opened or closed, after F1 or F8 had been used: the game's picture, small, on the right.
 - **PC Settings' footer** began cut off for a moment as the page opened.
+- **Two players with one controller** (#286): the only controller can now be Cappy's, in Controls; Mario then plays on the keyboard.
+- **The first start's game code build failed at once if its compiler crashed** (#285), and asked for free space that wasn't the problem. It now tries that file again with fewer at once, and says what happened if it still fails.
 
 ## New
 

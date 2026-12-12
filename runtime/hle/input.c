@@ -1352,7 +1352,8 @@ HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19
 // The active controller: the first one found, then whichever one a button was last pressed on (a second controller
 // takes over at its first press; its icons and motion follow)
 static void use_pad(SDL_Gamepad *p) {
-    if (!p || p == pad || SDL_GetGamepadID(p) == input_cappy_id() || motion_only_id(SDL_GetGamepadID(p))) return;
+    if (!p || p == pad || SDL_GetGamepadID(p) == input_cappy_id() || input_cappy_waits_for(SDL_GetGamepadID(p)) ||
+        motion_only_id(SDL_GetGamepadID(p))) return;
     SDL_GamepadType gt = SDL_GetGamepadType(p);
     bool fine = gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
                 gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT || gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ||
@@ -1380,6 +1381,30 @@ static void use_pad(SDL_Gamepad *p) {
 }
 
 void input_cappy_test_primary(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
+
+// (input_players.c, event thread) Mario's controller given to Cappy: Mario plays on the keyboard, or on another
+// controller if one is connected (#286: one player on the keyboard, the other on the only controller). The SDL handle
+// stays open: Cappy opens its own.
+void input_release_pad_for_cappy(uint32_t id) {
+    if (!pad || SDL_GetGamepadID(pad) != id) return;
+    pthread_mutex_lock(&pad_rumble_lock);
+#ifdef _WIN32
+    dualsense_haptics_set_pad(NULL);
+#endif
+    SDL_RumbleGamepad(pad, 0, 0, 0);
+    pad = NULL;
+    atomic_store(&pad_is_fine, false);
+    atomic_store(&primary_id, 0);
+    pthread_mutex_unlock(&pad_rumble_lock);
+    atomic_store(&shake_pad_down, false);
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; i < n && !pad; i++) if (ids[i] != id) use_pad(SDL_GetGamepadFromID(ids[i]));
+    SDL_free(ids);
+    LOG("[input] Mario's controller goes to Cappy: Mario plays on %s\n", pad ? SDL_GetGamepadName(pad) : "the keyboard");
+    if (!pad) { note_family(); motion_open(); }
+    recompute_pad();
+}
 
 void input_handle_event(const SDL_Event *e) {
     dsu_start();  // (the DSU client's thread, once: it waits while the setting is off)
