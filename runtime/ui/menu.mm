@@ -294,6 +294,10 @@ void menu_tabs_focus(bool first_tab);
 static void set_open(bool open) {
     if (open == g_open.load()) return;
     g_open.store(open);
+    // (the live picture's place is the whole menu's alone, set by its page each frame: kept from its last frame it
+    // made the renderer draw the game small in that old place under the next PC Settings page or Exit Game question -
+    // a ghost of the menu's preview on the right, Deck 2026-12-12)
+    g_hole_set = g_hole_prev_set = false;
     if (!open && g_game_look.exchange(false)) odyssey_options_sound(SOUND_CANCEL);
     if (!open) g_native_page = false, g_quit_only = false;
     menu_rec("menu %s", open ? "OPENED" : "CLOSED");
@@ -3738,7 +3742,6 @@ static void key_cap(ImDrawList *dl, ImVec2 &at, const char *key, const char *wha
     at.x += 8 * scale + ws.x + 26 * scale;
 }
 // mode: 0 the menu in game, 1 the start page's settings, 2 the start page's home (Play / Settings / Exit)
-static float g_hint_start, *g_hint_width;
 void menu_hint_bar(float scale, int mode);
 static void hint_bar(float scale, bool in_game) { menu_hint_bar(scale, in_game ? 0 : 1); }
 void menu_hint_bar(float scale, int mode) {
@@ -3751,32 +3754,39 @@ void menu_hint_bar(float scale, int mode) {
         ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
         dl->AddRectFilled(ImVec2(wp.x, at.y + 2 * scale), ImVec2(wp.x + ws.x, wp.y + ws.y), theme_u32(g_theme->footer));
         dl->AddRectFilled(ImVec2(wp.x, at.y), ImVec2(wp.x + ws.x, at.y + fmaxf(2, 4 * scale)), theme_u32(g_theme->footer_ink));
-        static float last_w;  // (how wide they were the frame before)
-        at.x += fmaxf(0, w - last_w);
-        g_hint_start = at.x;
-        g_hint_width = &last_w;
     } else
         dl->AddLine(ImVec2(at.x, at.y + 4 * scale), ImVec2(at.x + w, at.y + 4 * scale), theme_u32(kLineV), fmaxf(1, scale));
     at.y += 14 * scale;
     const char *back = g_sidebar_focused || !g->NavCursorVisible ? (mode == 0 ? "Close" : "Back") : "Back";
-    if (mode == 2) {  // (home: the buttons only)
-        int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
-        if (pad) key_cap(dl, at, fam == 2 ? "Cross" : "A", "Select", scale), key_cap(dl, at, fam == 2 ? "Options" : fam == 1 ? "Menu" : "Plus", "Play", scale);
-        else key_cap(dl, at, "Up / Down", "Move", scale), key_cap(dl, at, "Enter", "Select", scale);
-    } else if (pad) {
-        int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
-        const char *ok = fam == 2 ? "Cross" : "A", *no = fam == 2 ? "Circle" : "B";
-        const char *lr = fam == 2 ? "L1 / R1" : fam == 1 ? "LB / RB" : "L / R";
-        key_cap(dl, at, lr, "Category", scale);
-        key_cap(dl, at, ok, "Select", scale);
-        key_cap(dl, at, no, back, scale);
-    } else {
-        key_cap(dl, at, "Q / E", "Category", scale);
-        key_cap(dl, at, "Enter", "Select", scale);
-        key_cap(dl, at, "Left / Right", "Change", scale);
-        key_cap(dl, at, "Esc", back, scale);
+    auto hints = [&](ImDrawList *to, ImVec2 &at) {
+        if (mode == 2) {  // (home: the buttons only)
+            int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
+            if (pad) key_cap(to, at, fam == 2 ? "Cross" : "A", "Select", scale), key_cap(to, at, fam == 2 ? "Options" : fam == 1 ? "Menu" : "Plus", "Play", scale);
+            else key_cap(to, at, "Up / Down", "Move", scale), key_cap(to, at, "Enter", "Select", scale);
+        } else if (pad) {
+            int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
+            const char *ok = fam == 2 ? "Cross" : "A", *no = fam == 2 ? "Circle" : "B";
+            const char *lr = fam == 2 ? "L1 / R1" : fam == 1 ? "LB / RB" : "L / R";
+            key_cap(to, at, lr, "Category", scale);
+            key_cap(to, at, ok, "Select", scale);
+            key_cap(to, at, no, back, scale);
+        } else {
+            key_cap(to, at, "Q / E", "Category", scale);
+            key_cap(to, at, "Enter", "Select", scale);
+            key_cap(to, at, "Left / Right", "Change", scale);
+            key_cap(to, at, "Esc", back, scale);
+        }
+    };
+    if (g_theme->game) {  // (on the right: measured first - by the last frame's width the first frame's began off the edge)
+        ImDrawList probe(ImGui::GetDrawListSharedData());
+        probe._ResetForNewFrame();
+        probe.PushClipRectFullScreen();
+        probe.PushTextureID(ImGui::GetIO().Fonts->TexID);
+        ImVec2 m(0, 0);
+        hints(&probe, m);
+        at.x += fmaxf(0, w - (m.x - 14 * scale));
     }
-    if (g_hint_width) *g_hint_width = at.x - g_hint_start - 14 * scale, g_hint_width = NULL;
+    hints(dl, at);
     ImGui::Dummy(ImVec2(w, hint_bar_height(scale)));
 }
 
@@ -3985,7 +3995,10 @@ static void native_page(float scale) {
         if (closing && fade <= 0) { closing = false; set_open(false); return; }
     }
     float ease = 1 - (1 - slide) * (1 - slide) * (1 - slide), shift = (1 - ease) * 70 * u * dir;
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV, fade));  // (the Options list under it hidden)
+    // The panel is whole from the first frame to the last: only the page on it fades. Faded with the page, the game's
+    // Options rows, its title and the picture behind showed through for a few frames - a ghost of the other screen
+    // under the new one, each time PC Settings opened or closed (Deck, 2026-12-12).
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV));  // (the Options list under it hidden)
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
     if (opened) ImGui::SetNextWindowFocus();
@@ -4064,10 +4077,7 @@ static void native_page(float scale) {
         ImGui::SetWindowFontScale((g_theme->game ? 33 : 28) * u / base);  // (the game's footer words' size)
         bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
         int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
-        static float last_w;
         float hh = ImGui::GetFontSize() * 0.8f + 10 * scale;
-        ImVec2 at(W - 40 * u - last_w, H - foot + (foot - hh) * 0.5f + 1 * u);
-        float x0 = at.x;
         const char *act = cat < 0 ? "Select" : "Change";
         // (the buttons by the game's prompts: the game's A and B are its right and bottom buttons, so with Xbox or
         // PlayStation prompts they show as B / A or Circle / Cross, as the game's own footer under this page does)
@@ -4079,15 +4089,26 @@ static void native_page(float scale) {
             if (st == 2 && (east || south)) return east ? "B" : "A";
             return b == g_bind_pad[BIND_A] ? "A" : "B";  // (the game's own names)
         };
-        if (pad) key_cap(dl, at, name(g_bind_pad[BIND_A]), act, scale), key_cap(dl, at, name(g_bind_pad[BIND_B]), "Back", scale);
-        else if (g_theme->game) {  // (the game's own keyboard and mouse prompts, as its menus show them: #130)
-            key_cap(dl, at, "MouseMove", "Select", scale);
-            if (cat >= 0) key_cap(dl, at, "Left / Right", "Change", scale);
-            key_cap(dl, at, "F1", "All settings", scale), key_cap(dl, at, "RMB", "Back", scale);
-            if (cat < 0) key_cap(dl, at, "LMB", "Confirm", scale);
-        } else key_cap(dl, at, cat < 0 ? "Enter" : "Left / Right", act, scale), key_cap(dl, at, "F1", "All settings", scale),
-             key_cap(dl, at, "Esc", "Back", scale);
-        last_w = at.x - x0 - 26 * scale;
+        auto hints = [&](ImDrawList *to, ImVec2 &at) {
+            if (pad) key_cap(to, at, name(g_bind_pad[BIND_A]), act, scale), key_cap(to, at, name(g_bind_pad[BIND_B]), "Back", scale);
+            else if (g_theme->game) {  // (the game's own keyboard and mouse prompts, as its menus show them: #130)
+                key_cap(to, at, "MouseMove", "Select", scale);
+                if (cat >= 0) key_cap(to, at, "Left / Right", "Change", scale);
+                key_cap(to, at, "F1", "All settings", scale), key_cap(to, at, "RMB", "Back", scale);
+                if (cat < 0) key_cap(to, at, "LMB", "Confirm", scale);
+            } else key_cap(to, at, cat < 0 ? "Enter" : "Left / Right", act, scale), key_cap(to, at, "F1", "All settings", scale),
+                 key_cap(to, at, "Esc", "Back", scale);
+        };
+        // measured first, then drawn from the right edge (by the last frame's width, the first frame's hints began at
+        // the edge - one cut-off "Select" as the page opened - and a change of device put them a frame out of place)
+        ImDrawList probe(ImGui::GetDrawListSharedData());
+        probe._ResetForNewFrame();
+        probe.PushClipRectFullScreen();
+        probe.PushTextureID(ImGui::GetIO().Fonts->TexID);
+        ImVec2 m(0, 0);
+        hints(&probe, m);
+        ImVec2 at(W - 40 * u - (m.x - 26 * scale), H - foot + (foot - hh) * 0.5f + 1 * u);
+        hints(dl, at);
         ImGui::SetWindowFontScale(1);
     }
     quit_dialog(scale);
@@ -4229,6 +4250,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         menu_anim = 0.0f;
         if (search_buf[0]) { search_buf[0] = 0; opt_set_filter(""); }
     }
+    if (open && (g_quit_only.load() || g_native_page.load())) g_hole_set = false;  // (no live picture: the game as it is)
     if (open && g_quit_only.load()) {  // (Exit Game: the question alone, the game dimmed under it)
         ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));
         // (larger than over the settings menu: alone over the game, in the game's font, at a size its menus read at)
