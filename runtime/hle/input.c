@@ -2090,8 +2090,18 @@ static void fill_state(Cpu *c) {
         if (ht < 5 && !menu) b |= 1ull << BTN_Y;
         if (ht == 16 && !menu) atomic_store(&shake_inject_until_ns, plat_now_ns() + 250000000ull);
     }
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx + atomic_load(&map_drag_lx)) + script_lx);
-    int32_t ly = clamp_axis((menu ? 0 : key_ly + pad_ly + atomic_load(&map_drag_ly)) + script_ly);
+    // The map (Minus) snaps to a flag and takes A only while the left stick is exactly at rest (StageSceneStateStageMap:
+    // al::isNearZero, 0.001): a controller whose stick rests a little past the deadzone slid the map on by itself, and
+    // warps did nothing (#252). There a controller's small tilts count as none; elsewhere Mario ignores them himself.
+    int32_t plx = pad_lx, ply = pad_ly, prx = pad_rx, pry = pad_ry;
+    extern bool odyssey_map_open(void);  // (hle/odyssey_pointer.c)
+    if ((plx || ply || prx || pry) && odyssey_map_open()) {
+        const float rest = 0.15f * 32767;
+        if (hypotf((float)plx, (float)ply) < rest) plx = ply = 0;
+        if (hypotf((float)prx, (float)pry) < rest) prx = pry = 0;
+    }
+    int32_t lx = clamp_axis((menu ? 0 : key_lx + plx + atomic_load(&map_drag_lx)) + script_lx);
+    int32_t ly = clamp_axis((menu ? 0 : key_ly + ply + atomic_load(&map_drag_ly)) + script_ly);
     // The walk modifier (Controls, "Walk modifier"). Hold to walk: the limit applies while its key or button is held. Hold
     // to run: it applies unless that is held - and only once a key or button is set, or nothing could lift it. The
     // stick-direction buttons below (the game's menus read them) still see the stick as it was pushed, so a limit never
@@ -2113,8 +2123,8 @@ static void fill_state(Cpu *c) {
         if (lm < 0) lm = getenv("ODYSSEY_LOG_MOUSE") != NULL;
         if (lm && (mrx || mry) && n++ % 20 == 0) LOG("[input] mouse camera: right stick %d %d%s\n", mrx, mry, menu ? " (menu up: dropped)" : "");
     }
-    int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx + mrx) + script_rx);
-    int32_t ry = clamp_axis((menu ? 0 : key_ry + pad_ry + mry + atomic_load(&menu_map_zoom)) + script_ry);
+    int32_t rx = clamp_axis((menu ? 0 : key_rx + prx + mrx) + script_rx);
+    int32_t ry = clamp_axis((menu ? 0 : key_ry + pry + mry + atomic_load(&menu_map_zoom)) + script_ry);
     // stick directions also appear as buttons (bits 16-23)
     if (dir_lx < -16000) b |= 1ull << 16;
     if (dir_ly > 16000) b |= 1ull << 17;
