@@ -283,6 +283,8 @@ extern "C" void menu_test_open(void) {
 // Opened from the game's own Options (#130): first a page as the game's own (native_page), with the game's sounds
 // until the menu closes; F1 or its All settings row there opens the whole menu. (The menu has the game's look always.)
 static std::atomic<bool> g_game_look{false}, g_native_page{false};
+// Exit Game in the game's title / pause menu (hle/odyssey_exit_row.c): only the "Quit game?" question, over the game
+static std::atomic<bool> g_quit_only{false};
 static std::atomic<int> g_native_cat{-1};  // (native_page: the category open, -1 the list)
 
 enum { SOUND_CURSOR = 1, SOUND_DECIDE = 2, SOUND_CANCEL = 4 };
@@ -293,7 +295,7 @@ static void set_open(bool open) {
     if (open == g_open.load()) return;
     g_open.store(open);
     if (!open && g_game_look.exchange(false)) odyssey_options_sound(SOUND_CANCEL);
-    if (!open) g_native_page = false;
+    if (!open) g_native_page = false, g_quit_only = false;
     menu_rec("menu %s", open ? "OPENED" : "CLOSED");
     reset_menu_events();
     input_reset();  // nothing held while the menu had focus leaks into the game
@@ -348,7 +350,7 @@ static ImGuiKey key_from_pad(SDL_JoystickID pad, Uint8 b) {
     // B goes back, as on the Options screen under them (owner on the Steam Deck, 2026-12-11: B didn't go back there).
     // By place also because the Deck sends each press twice, from its own controller and from Steam's virtual one,
     // and a label each way made one press both confirm and back: on the list, confirm won and reopened the page.
-    if (g_native_page.load() && (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST)) {
+    if ((g_native_page.load() || g_quit_only.load()) && (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST)) {
         if (b == g_bind_pad[BIND_A]) return ImGuiKey_GamepadFaceDown;
         if (b == g_bind_pad[BIND_B]) return ImGuiKey_GamepadFaceRight;
         return b == SDL_GAMEPAD_BUTTON_EAST ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight;  // (the game's places)
@@ -596,6 +598,8 @@ bool menu_handle_event(const SDL_Event *e) {
 void menu_request_window_apply(void) { g_want_window_apply.store(true); }
 static std::atomic<bool> g_want_open{false};
 void menu_request_open(void) { g_want_open.store(true); }
+static std::atomic<bool> g_want_quit{false};
+void menu_request_quit(void) { g_want_quit.store(true); }
 
 // The window's display's own modes (event thread; the Display tab lists them): sizes (largest first) and refresh rates
 struct ModeSize { int w, h; };
@@ -678,6 +682,8 @@ void menu_apply_window_requests(void *win) {
     sync_window_inputs_and_displays(w);
     if (g_want_open.exchange(false) && !g_open.load() && !g_setup.load() && !g_quit_prompt.load())
         g_game_look = true, g_native_page = true, set_open(true);
+    if (g_want_quit.exchange(false) && !g_open.load() && !g_setup.load() && !g_quit_prompt.load())
+        g_quit_only = true, g_quit_prompt = true, set_open(true);
     static bool first = true;
     bool apply = g_want_window_apply.exchange(false) ||
                  (first && !getenv("ODYSSEY_WINDOW") && !getenv("ODYSSEY_HIDDEN"));
@@ -4169,7 +4175,20 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         menu_anim = 0.0f;
         if (search_buf[0]) { search_buf[0] = 0; opt_set_filter(""); }
     }
-    if (open && g_native_page.load()) {
+    if (open && g_quit_only.load()) {  // (Exit Game: the question alone, the game dimmed under it)
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));
+        // (larger than over the settings menu: alone over the game, in the game's font, at a size its menus read at)
+        float big = fmaxf(scale, (float)(th / 720.0) * 0.62f);
+        ImGuiStyle kept = ImGui::GetStyle();
+        ImGui::GetStyle().ScaleAllSizes(big / scale);
+        io.FontGlobalScale = big;
+        ImGui::PushFont(g_game_font ? g_game_font : g_menu_font);
+        quit_dialog(big);
+        ImGui::PopFont();
+        io.FontGlobalScale = scale;
+        ImGui::GetStyle() = kept;
+        if (!g_quit_prompt.load()) set_open(false);
+    } else if (open && g_native_page.load()) {
         settings_capture_boot_state();
         native_page(scale);
     } else if (open) {
