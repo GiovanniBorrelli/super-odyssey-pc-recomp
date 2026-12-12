@@ -283,7 +283,7 @@ connected ||| 연결됨
 No controller connected  (%s button names shown) ||| 연결된 컨트롤러 없음  (%s 버튼 이름 표시)
 Cappy controller ||| 캐피 컨트롤러
 Not assigned ||| 지정 안 함
-Assign a second controller here, then choose Two Players in the game's pause menu. Mario keeps the current controller and keyboard. Cappy uses this controller's buttons and sticks; secondary motion controls are not available yet. Assignment lasts for this session. ||| 여기에서 두 번째 컨트롤러를 지정한 다음, 게임의 일시 정지 메뉴에서 2인 플레이를 고르세요. 마리오는 지금 컨트롤러와 키보드를 그대로 씁니다. 캐피는 이 컨트롤러의 버튼과 스틱을 씁니다. 두 번째 컨트롤러의 모션 조작은 아직 지원하지 않습니다. 지정은 이번 세션 동안 유지됩니다.
+Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's head, his jump button makes Mario jump; his throw button sends him flying. Cappy has no motion controls yet. The choice lasts for this session. ||| 게임의 타이틀 메뉴나 일시 정지 메뉴에서 2인 플레이를 고르세요. 두 번째 컨트롤러가 자동으로 캐피의 컨트롤러가 되고, 마리오를 키보드로 조작 중이면 하나뿐인 컨트롤러도 캐피의 것이 됩니다. 여기에서 직접 고를 수도 있습니다. 캐피가 마리오의 머리 위에 있는 동안에는 캐피의 점프 버튼으로 마리오가 점프하고, 던지기 버튼을 누르면 캐피가 날아갑니다. 캐피의 모션 조작은 아직 지원하지 않습니다. 선택은 이번 실행 동안만 유지됩니다.
 Select a binding, then press the new button, key, mouse button or wheel. Esc (or 5 seconds) cancels. A button that's already in use swaps with the old one. ||| 바꿀 항목을 고른 다음 새 버튼, 키, 마우스 버튼 또는 휠을 누르세요. Esc(또는 5초)로 취소합니다. 이미 쓰는 버튼은 기존 것과 서로 바뀝니다.
 Controller bindings reset to the defaults. ||| 컨트롤러 설정을 기본값으로 되돌렸습니다.
 Keyboard bindings reset to the defaults. ||| 키보드 설정을 기본값으로 되돌렸습니다.

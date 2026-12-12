@@ -137,9 +137,10 @@ extern "C" void controls_bindings_draw(float scale) {
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
-        ImGui::TextWrapped("%s", tr("Assign a second controller here, then choose Two Players in the game's pause menu. "
-                                   "Mario keeps the current controller and keyboard. Cappy uses this controller's buttons "
-                                   "and sticks; secondary motion controls are not available yet. Assignment lasts for this session."));
+        ImGui::TextWrapped("%s", tr("Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does "
+                                   "the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's "
+                                   "head, his jump button makes Mario jump; his throw button sends him flying. Cappy has no motion controls yet. The "
+                                   "choice lasts for this session."));
     }
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Select a binding, then press the new button, key, mouse button or wheel. Esc (or 5 seconds) cancels. A button "

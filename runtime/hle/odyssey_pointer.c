@@ -29,6 +29,7 @@
 bool input_pointer_layout(float *x, float *y);  // runtime/hle/input.c
 bool odyssey_exit_row_point(Cpu *c, uint64_t self, float *y);  // runtime/hle/odyssey_exit_row.c
 void odyssey_exit_row_pick(Cpu *c, uint64_t self);
+bool odyssey_exit_row_leave(Cpu *c, uint64_t self);
 void odyssey_exit_row_select(Cpu *c, uint64_t self, GuestFn orig);
 
 typedef struct {
@@ -149,7 +150,8 @@ static void menu_select(Cpu *c) {
                                       px, py, want, n, pts[0][1], pts[n - 1][1], sel);
                 last = want;
             }
-            if (want >= 0 && want != sel) {  // as exeSelect does on a D-pad step, straight to the item
+            bool left_exit = want >= 0 && odyssey_exit_row_leave(c, self);  // (the game's index was on Options, unseen)
+            if (want >= 0 && (want != sel || left_exit)) {  // as exeSelect does on a D-pad step, straight to the item
                 uint64_t old = *(uint64_t *)(uintptr_t)(parts + 8 * (uint64_t)order[sel]);
                 uint64_t now = *(uint64_t *)(uintptr_t)(parts + 8 * (uint64_t)order[want]);
                 guest_fn(c, START_ACTION, old ? old + 0x10 : 0, STR_WAIT, 0);

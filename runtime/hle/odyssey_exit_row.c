@@ -218,6 +218,14 @@ void odyssey_exit_row_pick(Cpu *c, uint64_t self) {  // (the mouse over the row)
     select_row(c, self, true);
 }
 
+// (the mouse over one of the game's own rows) The row lets go: without it every row the mouse crossed after Exit Game
+// lit up and stayed lit, the list held on Exit Game (#286). true: it had the selection.
+bool odyssey_exit_row_leave(Cpu *c, uint64_t self) {
+    if (!g_a || !g_ready || self != g_self || !g_mine) return false;
+    select_row(c, self, false);
+    return true;
+}
+
 // In place of the game's exeSelect (the Select nerves' execute; orig runs it)
 void odyssey_exit_row_select(Cpu *c, uint64_t self, GuestFn orig) {
     int n = self ? I32(self + 0x18) : 0;

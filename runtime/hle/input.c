@@ -1380,7 +1380,19 @@ static void use_pad(SDL_Gamepad *p) {
     motion_open();
 }
 
-void input_cappy_test_primary(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
+void input_take_pad(uint32_t id) { use_pad(SDL_GetGamepadFromID(id)); }
+
+// (input_players.c, event thread) The controller Cappy gets when the game starts two players and none was picked in
+// Controls: one Mario isn't using, or Mario's own while Mario plays on the keyboard. The only controller, in use, stays
+// Mario's (a Steam Deck has no keyboard to fall back on).
+uint32_t input_pick_cappy_pad(void) {
+    uint32_t mario = input_primary_id(), found = 0;
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; i < n && !found; i++) if (ids[i] != mario && !motion_only_id(ids[i])) found = ids[i];
+    SDL_free(ids);
+    return found ? found : kbprompts_on_keyboard() ? mario : 0;
+}
 
 // (input_players.c, event thread) Mario's controller given to Cappy: Mario plays on the keyboard, or on another
 // controller if one is connected (#286: one player on the keyboard, the other on the only controller). The SDL handle
@@ -2178,7 +2190,9 @@ HLE_FUNC("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoER
          hid_show_controller_support) {
     uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
     const uint8_t *arg = (const uint8_t *)(uintptr_t)c->x[1];
-    bool two = input_cappy_id() && arg && (int8_t)arg[1] >= 2 && !arg[5];
+    bool asks_two = arg && (int8_t)arg[1] >= 2 && !arg[5];
+    input_cappy_two_players(asks_two);
+    bool two = input_cappy_id() && asks_two;
     if (out) {
         memset(out, 0, 8);
         out[0] = two ? 2 : 1;

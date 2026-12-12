@@ -167,6 +167,8 @@ void kbprompts_note_device(bool keyboard) {
     g_last_kb = keyboard;
 }
 
+bool kbprompts_on_keyboard(void) { return g_last_kb == 1; }
+
 static int pad_style(void) {
     extern int input_pad_family(void);  // runtime/hle/input.c: 1 Xbox, 2 PlayStation, 0 Nintendo / other
     int f = input_pad_family();
