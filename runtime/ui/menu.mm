@@ -3152,9 +3152,10 @@ static void tab_about(void) {
     opt_toggle("Invert mouse up / down", &g_settings.mouse_invert_y, false,
                "Moving the mouse up turns the camera down instead.");
     opt_toggle("Mouse in menus", &g_settings.mouse_menus, true,
-               "In the game's own menus (title, file select, pause menu, shops, dialogue): left click confirms (A), "
-               "right click or the mouse's Back button goes back (B), the wheel moves up and down. Mouse buttons you "
-               "bound to something else keep that binding. Not while you play.");
+               "In the game's own menus (title, file select, pause menu, shops, dialogue, the map): left click or Enter "
+               "confirms (A), right click, Esc or the mouse's Back button goes back (B), the wheel moves up and down (on "
+               "the map it zooms). These are the same whatever the buttons are bound to for play. On the map, click a "
+               "place to travel there, or hold the left button and drag to move the map. Not while you play.");
     {   // (Auto shows as the icons in use now: the keyboard's after keyboard / mouse use, else the controller's kind)
         static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
         static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
@@ -3644,6 +3645,50 @@ static float hint_icon(ImDrawList *dl, ImVec2 at, float h, const char *tok, bool
         letter(tok, ImVec2(at.x + w * 0.5f, c.y), fs, ink);
         return w;
     }
+    if (game) {  // the game's look: its keyboard and mouse prompts - gold, the key's name or the pressed button in white
+        ImU32 gold = theme_u32(g_theme->footer_ink), white = theme_u32(g_theme->footer);
+        bool lmb = !strcmp(tok, "LMB"), rmb = !strcmp(tok, "RMB"), move = !strcmp(tok, "MouseMove");
+        if (lmb || rmb || move) {
+            float bh = move ? h * 0.62f : h * 0.96f, bw = bh * 0.64f, w = move ? h : bw + 2 * scale;
+            ImVec2 m(at.x + w * 0.5f, at.y + h * 0.5f);
+            float top = m.y - bh * 0.5f, split = top + bh * 0.42f, seam = fmaxf(1.2f, bw * 0.07f);
+            dl->AddRectFilled(ImVec2(m.x - bw / 2, top), ImVec2(m.x + bw / 2, top + bh), gold, bw * 0.48f);
+            if (lmb || rmb) {  // the button pressed: white inside its seams
+                float in = seam * 1.6f;
+                ImVec2 b0 = lmb ? ImVec2(m.x - bw / 2 + in, top + in) : ImVec2(m.x + seam, top + in);
+                ImVec2 b1 = lmb ? ImVec2(m.x - seam, split - seam) : ImVec2(m.x + bw / 2 - in, split - seam);
+                dl->AddRectFilled(b0, b1, white, bw * 0.3f, lmb ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersTopRight);
+            }
+            dl->AddLine(ImVec2(m.x - bw / 2, split), ImVec2(m.x + bw / 2, split), white, seam);
+            dl->AddLine(ImVec2(m.x, top), ImVec2(m.x, split), white, seam);
+            if (move) {  // an arrow on each side
+                float r = h * 0.11f, g = h * 0.05f;
+                auto tri = [&](ImVec2 tip, float dx, float dy) {
+                    dl->AddTriangleFilled(tip, ImVec2(tip.x - dx * r * 1.5f - dy * r, tip.y - dy * r * 1.5f - dx * r),
+                                          ImVec2(tip.x - dx * r * 1.5f + dy * r, tip.y - dy * r * 1.5f + dx * r), gold);
+                };
+                tri(ImVec2(m.x, top - g - r * 1.5f), 0, -1), tri(ImVec2(m.x, top + bh + g + r * 1.5f), 0, 1);
+                tri(ImVec2(m.x - bw / 2 - g - r * 1.5f, m.y), -1, 0), tri(ImVec2(m.x + bw / 2 + g + r * 1.5f, m.y), 1, 0);
+            }
+            return w;
+        }
+        // a key: a gold cap, its name (or arrow) in white
+        int arrow = !strcmp(tok, "Left") ? 0 : !strcmp(tok, "Right") ? 1 : !strcmp(tok, "Up") ? 2 : !strcmp(tok, "Down") ? 3 : -1;
+        float fs = h * 0.6f, tw = arrow >= 0 ? 0 : f->CalcTextSizeA(fs, FLT_MAX, 0, tok).x, w = arrow >= 0 ? h : fmaxf(tw + h * 0.5f, h);
+        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), gold, h * 0.22f);
+        ImVec2 m(at.x + w * 0.5f, at.y + h * 0.5f);
+        if (arrow >= 0) {
+            float q = h * 0.22f, k = q * 0.7f;
+            ImVec2 t0, t1, t2;
+            if (arrow == 0) t0 = ImVec2(m.x - q, m.y), t1 = ImVec2(m.x + k, m.y - q), t2 = ImVec2(m.x + k, m.y + q);
+            else if (arrow == 1) t0 = ImVec2(m.x + q, m.y), t1 = ImVec2(m.x - k, m.y + q), t2 = ImVec2(m.x - k, m.y - q);
+            else if (arrow == 2) t0 = ImVec2(m.x, m.y - q), t1 = ImVec2(m.x + q, m.y + k), t2 = ImVec2(m.x - q, m.y + k);
+            else t0 = ImVec2(m.x, m.y + q), t1 = ImVec2(m.x - q, m.y - k), t2 = ImVec2(m.x + q, m.y - k);
+            dl->AddTriangleFilled(t0, t1, t2, white);
+        } else
+            dl->AddText(f, fs, ImVec2(m.x - tw * 0.5f, m.y - fs * 0.5f), white, tok);
+        return w;
+    }
     // the keyboard: a key cap; arrows and Enter as pictures
     int arrow = !strcmp(tok, "Left") ? 0 : !strcmp(tok, "Right") ? 1 : !strcmp(tok, "Up") ? 2 : !strcmp(tok, "Down") ? 3 : -1;
     bool enter = !strcmp(tok, "Enter");
@@ -3956,16 +4001,19 @@ static void native_page(float scale) {
     float base = ImGui::GetFontSize();
     ImDrawList *dl = ImGui::GetWindowDrawList();
     // the title, its hairline and the game's gear
-    dl->AddText(big, 40 * u, ImVec2(60 * u + shift * 0.5f, 22 * u), theme_u32(kTextV, ease), cat < 0 ? tr("PC Settings") : tr(k_native_cats[cat].name));
+    dl->AddText(big, 40 * u, ImVec2(60 * u + shift * 0.5f, 31 * u), theme_u32(kTextV, ease), cat < 0 ? tr("PC Settings") : tr(k_native_cats[cat].name));
     dl->AddLine(ImVec2(0, 86 * u), ImVec2(W, 86 * u), theme_u32(kLineV), fmaxf(1, u));
-    {
+    {   // the game's gear (as its Options page's, #130): eight square teeth on a thick ring, a thinner ring inside
         ImVec2 c(W - 80 * u, 54 * u);
-        ImU32 col = theme_u32(kTextV, 0.2f);
+        ImU32 col = theme_u32(kTextV, 0.16f);
         for (int k = 0; k < 8; k++) {
-            float a = k * 3.14159265f / 4;
-            dl->AddLine(ImVec2(c.x + cosf(a) * 10 * u, c.y + sinf(a) * 10 * u), ImVec2(c.x + cosf(a) * 16 * u, c.y + sinf(a) * 16 * u), col, 5 * u);
+            float a = k * 3.14159265f / 4 + 3.14159265f / 8, ca = cosf(a), sa = sinf(a);
+            auto at = [&](float r, float t) { return ImVec2(c.x + ca * r - sa * t, c.y + sa * r + ca * t); };
+            ImVec2 q[4] = {at(15.5f * u, -3.6f * u), at(20.5f * u, -2.8f * u), at(20.5f * u, 2.8f * u), at(15.5f * u, 3.6f * u)};
+            dl->AddConvexPolyFilled(q, 4, col);
         }
-        dl->AddCircle(c, 11 * u, col, 0, 4 * u);
+        dl->AddCircle(c, 13.6f * u, col, 40, 5.0f * u);
+        dl->AddCircle(c, 7.4f * u, col, 32, 2.6f * u);
     }
     // the rows: a column in the middle, as wide as the game's (narrower on a narrow window); the list of categories
     // narrower, also in the middle (owner 2026-12-11)
@@ -4013,7 +4061,7 @@ static void native_page(float scale) {
     dl->AddRectFilled(ImVec2(0, H - foot), ImVec2(W, H), theme_u32(g_theme->footer));
     dl->AddRectFilled(ImVec2(0, H - foot), ImVec2(W, H - foot + 3 * u), theme_u32(g_theme->footer_ink));
     {
-        ImGui::SetWindowFontScale(28 * u / base);
+        ImGui::SetWindowFontScale((g_theme->game ? 33 : 28) * u / base);  // (the game's footer words' size)
         bool pad = hint_force() >= 0 ? hint_force() < 3 : g->NavInputSource == ImGuiInputSource_Gamepad;
         int fam = hint_force() >= 0 && hint_force() < 3 ? hint_force() : input_pad_family();
         static float last_w;
@@ -4032,7 +4080,12 @@ static void native_page(float scale) {
             return b == g_bind_pad[BIND_A] ? "A" : "B";  // (the game's own names)
         };
         if (pad) key_cap(dl, at, name(g_bind_pad[BIND_A]), act, scale), key_cap(dl, at, name(g_bind_pad[BIND_B]), "Back", scale);
-        else key_cap(dl, at, cat < 0 ? "Enter" : "Left / Right", act, scale), key_cap(dl, at, "F1", "All settings", scale),
+        else if (g_theme->game) {  // (the game's own keyboard and mouse prompts, as its menus show them: #130)
+            key_cap(dl, at, "MouseMove", "Select", scale);
+            if (cat >= 0) key_cap(dl, at, "Left / Right", "Change", scale);
+            key_cap(dl, at, "F1", "All settings", scale), key_cap(dl, at, "RMB", "Back", scale);
+            if (cat < 0) key_cap(dl, at, "LMB", "Confirm", scale);
+        } else key_cap(dl, at, cat < 0 ? "Enter" : "Left / Right", act, scale), key_cap(dl, at, "F1", "All settings", scale),
              key_cap(dl, at, "Esc", "Back", scale);
         last_w = at.x - x0 - 26 * scale;
         ImGui::SetWindowFontScale(1);
@@ -4042,7 +4095,8 @@ static void native_page(float scale) {
     if (closing) {}  // (fading out: nothing more)
     else if (pick >= 0) g_native_cat = pick;  // (its page from the next frame)
     else if (!opened && !first && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !ui_text_busy() && !g_quit_prompt.load() &&
-             (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+             (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+              ImGui::IsMouseClicked(ImGuiMouseButton_Right))) {  // (a right click: back, as in the game's menus)
         odyssey_options_sound(SOUND_CANCEL);
         if (cat < 0) closing = true, g_game_look = false;  // (fades out, then closes - its sound now, not again at the close)
         else came_from = cat, g_native_cat = -1;  // (back to the list, on that category)

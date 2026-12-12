@@ -54,7 +54,33 @@ void opt_native_section(const char *title) {  // (a grey bar across the column, 
 }
 
 // (the game's look) the selected row's cursor, where the game has its cap: a small red cap in a box `h` high at p
+// The game's cursor cap (#130: the game's Options cursor next to PC Settings' did not look the same): its outline,
+// traced from the game's own at 1280 x 720 (53 x 28 pixels), pure red over a soft shadow; it rocks a little, as the
+// game's does. x, y: 0..1 of its box, y down.
+static const float k_cap_outline[][2] = {
+    {0.000f, 0.536f}, {0.019f, 0.464f}, {0.057f, 0.429f}, {0.151f, 0.429f}, {0.170f, 0.464f}, {0.321f, 0.214f},
+    {0.453f, 0.071f}, {0.560f, 0.020f}, {0.660f, 0.000f}, {0.755f, 0.071f}, {0.792f, 0.143f}, {0.830f, 0.571f},
+    {0.887f, 0.571f}, {0.981f, 0.643f}, {1.000f, 0.714f}, {0.887f, 0.857f}, {0.623f, 0.960f}, {0.400f, 0.964f},
+    {0.170f, 0.964f}, {0.094f, 0.929f}, {0.038f, 0.821f}, {0.019f, 0.714f}};
+static void game_cap(ImDrawList *dl, ImVec2 c, float h, float tilt) {
+    float w = h * 53.0f / 28.0f, cs = cosf(tilt), sn = sinf(tilt);
+    const int n = sizeof k_cap_outline / sizeof *k_cap_outline;
+    ImVec2 pts[n];
+    for (int pass = 0; pass < 2; pass++) {
+        float dy = pass ? 0 : h * 0.08f;
+        for (int i = 0; i < n; i++) {
+            float x = (k_cap_outline[i][0] - 0.5f) * w, y = (k_cap_outline[i][1] - 0.5f) * h;
+            pts[i] = ImVec2(c.x + x * cs - y * sn, c.y + dy + x * sn + y * cs);
+        }
+        dl->AddConcavePolyFilled(pts, n, pass ? IM_COL32(255, 0, 0, 255) : IM_COL32(0, 0, 0, 46));
+    }
+}
 static void cap_cursor(ImDrawList *dl, ImVec2 c, float h) {
+    if (g_theme->game) {
+        float rock = g_settings.reduce_motion ? 0 : sinf((float)ImGui::GetTime() * 3.2f) * 0.07f;
+        game_cap(dl, c, h, rock);
+        return;
+    }
     ImU32 red = theme_u32(kAccentV), deep = theme_u32(kAccentDeepV);
     float u = h * 0.5f;
     dl->PathArcTo(ImVec2(c.x - 0.1f * u, c.y + 0.35f * u), u * 0.8f, 3.14159f, 6.28318f, 20);
@@ -277,17 +303,25 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
     g_row_slider = -1;
     g_slider_drag = -1;
     if (sl >= 0 && !off && ((foc && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) ||
-                            (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Right)))) {
+                            (hov && !g_only && ImGui::IsMouseClicked(ImGuiMouseButton_Right)))) {  // (the game's page: back)
         g_slider_reset = true;
     }
     bool has_box = tog >= 0 || !value.empty();
     if (g_only) {  // the game's own page: label, then < value >; the selected row a white bar with the cap beside it
         g_row_seg[0] = g_row_seg[1] = NULL;
-        bool lit = hov || foc;
+        // one row lit, as in the game's menus (#130: the cap's row and the one under the mouse were both lit): the
+        // pointer moved onto a row selects it
+        ImGuiIO &io = ImGui::GetIO();
+        if (hov && !foc && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            ImGui::SetFocusID(row_id, ImGui::GetCurrentWindow());
+            ImGui::SetNavCursorVisible(true);
+            foc = true;
+        }
+        bool lit = foc;
         float fs = ImGui::GetFontSize(), lit_t = ui_anim_float(row_id ^ 0x101u, lit ? 1.0f : 0.0f, 18.0f, lit ? 1.0f : 0.0f);
         if (lit_t > 0.02f) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), theme_u32(kSurfaceHoverV, lit_t));
         dl->AddLine(ImVec2(p.x, p.y + h - 1), ImVec2(p.x + w, p.y + h - 1), theme_u32(kLineV), fmaxf(1, g_scale));
-        if (foc) g_cap_want = true, g_cap_at = ImVec2(p.x - h * 0.42f, p.y + h * 0.5f), g_cap_h = h * 0.6f;  // (drawn by opt_end)
+        if (foc) g_cap_want = true, g_cap_at = ImVec2(p.x - h * 0.56f, p.y + h * 0.5f), g_cap_h = h * 0.62f;  // (drawn by opt_end)
         float vx0 = p.x + w * 0.62f, vx1 = p.x + w - fs * 0.4f, aw = fs * 0.32f, cy = p.y + h * 0.5f;
         ImU32 ink = off ? kTextOff : kText;
         dl->PushClipRect(p, ImVec2(has_box ? vx0 - fs * 0.3f : p.x + w, p.y + h), true);
