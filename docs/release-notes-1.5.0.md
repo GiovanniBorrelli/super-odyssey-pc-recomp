@@ -9,3 +9,4 @@
 - **The game's menus on mouse and keyboard** (#130): left click or Enter confirms, right click or Esc goes back, whatever keys play uses. The menus' prompts show the mouse buttons while you use the mouse or keys, also on a Steam Deck's touchpad.
 - **Map**: click a flag to travel there; hold and drag to move the map.
 - **PC Settings looks closer to the game's own pages**: its cap cursor, gear and footer icons.
+- **The full settings menu (F1) has bolder text**, easier to read, above all on a Steam Deck.

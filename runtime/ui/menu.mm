@@ -806,7 +806,13 @@ static void style_colors(ImGuiStyle &s) {  // (again when the look changes: them
 
 // The game's message font for the game's look (game_font.h): the menu's own faces again, with every character the game's
 // font has drawn over theirs - at the same cap height, so rows and boxes keep their fit; what it lacks stays Roboto's.
-static ImFont *g_game_font, *g_game_font_big;
+// The whole menu (F1) draws it smaller than the game's own pages do (about half its built size on a Steam Deck), where
+// its strokes thinned to grey: it has a heavier cut of it, each glyph's ink grown by kBold of the game's pixels.
+static ImFont *g_game_font, *g_game_font_big, *g_game_bold, *g_game_bold_big;
+static float game_bold_px(void) {
+    const char *e = getenv("ODYSSEY_MENU_BOLD");  // (test: another weight; 0 the game's own)
+    return e ? fmaxf(0, fminf(4, (float)atof(e))) : 1.0f;  // (1: a semi-bold; 1.5 a bold)
+}
 template <class Merge>
 static void game_font_init(ImGuiIO &io, const char *face, const ImFontConfig &cfg, const ImWchar *more, Merge merge) {
     uint64_t t0 = SDL_GetTicksNS();
@@ -825,14 +831,23 @@ static void game_font_init(ImGuiIO &io, const char *face, const ImFontConfig &cf
     if (g_game_font && lacks[0]) merge(36, lacks.Data);
     g_game_font_big = io.Fonts->AddFontFromFileTTF(face, 58, &cfg);
     if (g_game_font_big && lacks[0]) merge(58, lacks.Data);
-    struct Placed { ImWchar ch; GameGlyph g; int rect; };
+    float bold = game_bold_px();
+    int pad = (int)ceilf(bold);
+    if (bold > 0) {
+        g_game_bold = io.Fonts->AddFontFromFileTTF(face, 36, &cfg);
+        if (g_game_bold && lacks[0]) merge(36, lacks.Data);
+        g_game_bold_big = io.Fonts->AddFontFromFileTTF(face, 58, &cfg);
+        if (g_game_bold_big && lacks[0]) merge(58, lacks.Data);
+    }
+    struct Placed { ImWchar ch; GameGlyph g; int rect, brect; };
     std::vector<Placed> placed;
     for (const ImWchar *r : {more ? more : io.Fonts->GetGlyphRangesDefault()})
         for (; r[0]; r += 2)
             for (unsigned ch = r[0]; ch <= r[1]; ch++) {
-                Placed p = {(ImWchar)ch, {}, -1};
+                Placed p = {(ImWchar)ch, {}, -1, -1};
                 if (!game_font_glyph(&gf, ch, &p.g)) continue;
                 if (p.g.w > 0) p.rect = io.Fonts->AddCustomRectRegular(p.g.w, p.g.h);
+                if (p.g.w > 0 && g_game_bold) p.brect = io.Fonts->AddCustomRectRegular(p.g.w + 2 * pad, p.g.h + 2 * pad);
                 placed.push_back(p);
             }
     GameGlyph cap;
@@ -843,27 +858,55 @@ static void game_font_init(ImGuiIO &io, const char *face, const ImFontConfig &cf
         };
         for (bool ink = false; top < gf.baseline && !ink; top += !ink)
             for (int x = 0; x < cap.w; x++) ink |= pixel(cap, x, top) > 127;
+        // the heavier cut: each pixel the strongest of those within `bold` of it (a round pen), its edge pixel by
+        // how far into it the pen reaches - smooth, as the game's own coverage is
+        std::vector<std::pair<int, int>> pen;
+        std::vector<float> pen_w;
+        for (int dy = -pad; dy <= pad; dy++)
+            for (int dx = -pad; dx <= pad; dx++) {
+                float d = sqrtf((float)(dx * dx + dy * dy)), w = fminf(1, fmaxf(0, bold + 0.5f - d));
+                if (w > 0) pen.push_back({dx, dy}), pen_w.push_back(w);
+            }
         for (const Placed &p : placed) {
-            if (p.rect < 0) continue;
-            const ImFontAtlasCustomRect *r = io.Fonts->GetCustomRectByIndex(p.rect);
-            for (int y = 0; y < p.g.h; y++)
-                for (int x = 0; x < p.g.w; x++)
-                    io.Fonts->TexPixelsAlpha8[(r->Y + y) * io.Fonts->TexWidth + r->X + x] = pixel(p.g, x, y);
+            if (p.rect >= 0) {
+                const ImFontAtlasCustomRect *r = io.Fonts->GetCustomRectByIndex(p.rect);
+                for (int y = 0; y < p.g.h; y++)
+                    for (int x = 0; x < p.g.w; x++)
+                        io.Fonts->TexPixelsAlpha8[(r->Y + y) * io.Fonts->TexWidth + r->X + x] = pixel(p.g, x, y);
+            }
+            if (p.brect >= 0) {
+                const ImFontAtlasCustomRect *r = io.Fonts->GetCustomRectByIndex(p.brect);
+                for (int y = 0; y < p.g.h + 2 * pad; y++)
+                    for (int x = 0; x < p.g.w + 2 * pad; x++) {
+                        float v = 0;
+                        for (size_t i = 0; i < pen.size(); i++) {
+                            int sx = x - pad + pen[i].first, sy = y - pad + pen[i].second;
+                            if (sx >= 0 && sy >= 0 && sx < p.g.w && sy < p.g.h) v = fmaxf(v, pixel(p.g, sx, sy) * pen_w[i]);
+                        }
+                        io.Fonts->TexPixelsAlpha8[(r->Y + y) * io.Fonts->TexWidth + r->X + x] = (unsigned char)(v + 0.5f);
+                    }
+            }
         }
-        for (ImFont *f : {g_game_font, g_game_font_big}) {
+        for (ImFont *f : {g_game_font, g_game_font_big, g_game_bold, g_game_bold_big}) {
+            if (!f) continue;
+            bool heavy = f == g_game_bold || f == g_game_bold_big;
             const ImFontGlyph *h = f->FindGlyph('H');
             float k = top < gf.baseline ? (h->Y1 - h->Y0) / (gf.baseline - top) : f->FontSize / 47, base = h->Y1;
             for (const Placed &p : placed) {
                 ImVec2 a(0, 0), z(0, 0);
-                if (p.rect >= 0) io.Fonts->CalcCustomRectUV(io.Fonts->GetCustomRectByIndex(p.rect), &a, &z);
-                float x0 = p.g.left * k, y0 = base - gf.baseline * k;
-                f->AddGlyph(NULL, p.ch, x0, y0, x0 + p.g.w * k, y0 + p.g.h * k, a.x, a.y, z.x, z.y, p.g.advance * k);
+                int rect = heavy ? p.brect : p.rect, m = heavy ? pad : 0;
+                if (rect >= 0) io.Fonts->CalcCustomRectUV(io.Fonts->GetCustomRectByIndex(rect), &a, &z);
+                float x0 = (p.g.left - m) * k, y0 = base - (gf.baseline + m) * k;
+                // (a heavier letter takes a little more room: its pen's width, so the gaps between letters stay)
+                f->AddGlyph(NULL, p.ch, x0, y0, x0 + (p.g.w + 2 * m) * k, y0 + (p.g.h + 2 * m) * k, a.x, a.y, z.x, z.y,
+                            (p.g.advance + (heavy ? bold : 0)) * k);
             }
             f->BuildLookupTable();
         }
         LOG("[menu] the game's font: %d characters, %d x %d atlas, %.0f ms\n", (int)placed.size(), io.Fonts->TexWidth,
             io.Fonts->TexHeight, (SDL_GetTicksNS() - t0) / 1e6);
-    } else g_game_font = g_game_font_big = NULL;
+    } else g_game_font = g_game_font_big = g_game_bold = g_game_bold_big = NULL;
+    if (!g_game_bold || !g_game_bold_big) g_game_bold = g_game_font, g_game_bold_big = g_game_font_big;
     game_font_free(&gf);
 }
 
@@ -4301,8 +4344,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         }
         ImFont *keep_big = g_font_big;
         bool game = g_theme->game;
-        g_font_big = game && g_game_font ? g_game_font_big : g_menu_font_big;
-        ImGui::PushFont(game && g_game_font ? g_game_font : g_menu_font);
+        g_font_big = game && g_game_font ? g_game_bold_big : g_menu_font_big;  // (the heavier cut: drawn small here)
+        ImGui::PushFont(game && g_game_font ? g_game_bold : g_menu_font);
         ImGui::PushFont(g_font_big);
         if (game) {  // (the name of the row it was opened from)
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10 * scale);
