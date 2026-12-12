@@ -193,7 +193,17 @@ static int game_key(int sc) { return bound_key(sc) && !bind_action_owns_key(sc);
 static bool game_not_playing(void);
 static int8_t menu_enter_latch;  // Enter (either): 1 the menus' A while held, -1 its own binding, 0 up (decided as it goes down)
 static bool in_game_menu(void);
+// The event thread and the game's frames (menu_mouse_frame) both work the buttons out: one at a time, or the one that
+// read the state first could store it last - a button just let go stayed pressed, and a controller's player, whose
+// presses never come through here, kept it (#290).
+static pthread_mutex_t keyboard_lock = PTHREAD_MUTEX_INITIALIZER;
+static void recompute_keyboard_locked(void);
 static void recompute_keyboard(void) {
+    pthread_mutex_lock(&keyboard_lock);
+    recompute_keyboard_locked();
+    pthread_mutex_unlock(&keyboard_lock);
+}
+static void recompute_keyboard_locked(void) {
     // Enter in the game's menus is their A - confirm, as a left click - whatever it is bound to for play (#130: the
     // menus have their own keys, the same in every one). Which one is decided as it goes down.
     if (!held_key(SDL_SCANCODE_RETURN) && !held_key(SDL_SCANCODE_KP_ENTER)) menu_enter_latch = 0;
@@ -470,7 +480,9 @@ static void menu_mouse_frame(void) {
         if (tap != tap_was) recompute_keyboard();
         tap_was = tap;
     }
+    pthread_mutex_lock(&keyboard_lock);  // (the drag's end, on the event thread, isn't overwritten by a last tilt)
     map_drag_frame(now);
+    pthread_mutex_unlock(&keyboard_lock);
     static int log = -1, was = -1;
     if (log < 0) log = getenv("ODYSSEY_LOG_MOUSE") != NULL;
     if (log) {
@@ -478,13 +490,16 @@ static void menu_mouse_frame(void) {
         if (m != was) LOG("[input] mouse in menus: %s\n", m ? "menu (clicks and wheel are menu buttons)" : "playing");
         was = m;
     }
-    if (until && now < until) {
+    // (let go as soon as its time is up, however late this frame comes: it used to be only in a frame between the hold's
+    // end and the step's, so a 100 ms hitch on a wheel notch left Down pressed for good - the Moon list ran to its end
+    // by itself and the pause menu didn't follow the controller, #290)
+    if (until) {
         if ((atomic_load(&menu_wheel_bit) || atomic_load(&menu_map_zoom)) && now >= until - MENU_WHEEL_HOLD_NS) {
             atomic_store(&menu_wheel_bit, 0);
             atomic_store(&menu_map_zoom, 0);
             recompute_keyboard();
         }
-        return;
+        if (now < until) return;
     }
     until = 0;
     for (int d = 0; d < 2; d++) {
