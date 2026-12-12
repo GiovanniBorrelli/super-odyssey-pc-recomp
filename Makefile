@@ -416,6 +416,18 @@ test-smooit: $(SMOOIT_TEST)
 	$(SMOOIT_TEST)
 
 
+# SMOO-Plus' packets without a server (runtime/hle/smoo_heap.c, #288): tests/smoo_heap_test.c - freed while there is no
+# connection, and nothing else is. A stand-in for the mod, its heap and the sockets; no game files.
+SMOO_HEAP_TEST := $(B)/test_smoo_heap$(if $(filter windows,$(PLATFORM)),.exe)
+$(SMOO_HEAP_TEST): tests/smoo_heap_test.c runtime/hle/smoo_heap.c runtime/services/bsd_state.h runtime/rt.h runtime/hle.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Iruntime -Iruntime/nvn $(OSFLAGS) \
+		-o $@ tests/smoo_heap_test.c -lpthread
+
+.PHONY: test-smoo-heap
+test-smoo-heap: $(SMOO_HEAP_TEST)
+	$(SMOO_HEAP_TEST)
+
 # ssl's IPC trace (runtime/services/ssl.c, ODYSSEY_SSL_TRACE): tests/ssl_trace_test.c drives ISslService, ISslContext
 # and ISslConnection directly - the objects, what the commands set, the trace stub's handshake error, and (in a forked
 # child, because the switch is read once) the generic stub's answer with the trace off. No game files, no network.
