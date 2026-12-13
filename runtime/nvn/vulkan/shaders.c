@@ -608,9 +608,13 @@ static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name,
     static __thread shaderc_compiler_t comp;
     if (!comp) comp = shaderc_compiler_initialize();
     shaderc_compile_options_t o = shaderc_compile_options_initialize();
-    shaderc_compile_options_set_target_env(o, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
-    shaderc_compile_options_set_optimization_level(o, getenv("ODYSSEY_VK_OPT") ? shaderc_optimization_level_performance
-                                                                                  : shaderc_optimization_level_zero);
+    shaderc_compile_options_set_target_env(o, shaderc_target_env_vulkan,
+                                           g_vk.vk13 ? shaderc_env_version_vulkan_1_3 : shaderc_env_version_vulkan_1_2);
+    static int opt_env = -2;
+    if (opt_env == -2) { const char *e = getenv("ODYSSEY_VK_OPT"); opt_env = e && *e ? atoi(e) != 0 : -1; }
+    bool opt = opt_env >= 0 ? opt_env != 0 : g_vk.headless;  // offline --prepare-shaders gets -O; live play stays -O0
+    shaderc_compile_options_set_optimization_level(o, opt ? shaderc_optimization_level_performance
+                                                          : shaderc_optimization_level_zero);
     shaderc_compilation_result_t r = shaderc_compile_into_spv(comp, src, strlen(src), kind_of(stage), name, "main", o);
     shaderc_compile_options_release(o);
     if (shaderc_result_get_compilation_status(r) != shaderc_compilation_status_success) {

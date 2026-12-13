@@ -225,10 +225,10 @@ static bool tex_scalable(const NvnTexture *t) {
 // targets (viewports, copies, size queries), so shadow edges are that much finer. At most 8192 a side. Applies to
 // shadow maps the game creates from then on (it does at each kingdom load).
 static float shadow_factor(void) {
-    static int env = -1;
-    if (env < 0) env = getenv("ODYSSEY_SHADOW_SCALE") ? atoi(getenv("ODYSSEY_SHADOW_SCALE")) : 0;
-    int q = env > 0 ? env : g_settings.shadow_quality == 2 ? 4 : g_settings.shadow_quality == 1 ? 2 : 1;
-    return q >= 4 ? 4.0f : q >= 2 ? 2.0f : 1.0f;
+    static float env = -1.0f;
+    if (env < 0.0f) env = getenv("ODYSSEY_SHADOW_SCALE") ? (float)atof(getenv("ODYSSEY_SHADOW_SCALE")) : 0.0f;
+    if (env > 0.0f) return env >= 4.0f ? 4.0f : env >= 2.0f ? 2.0f : env <= 0.6f ? 0.5f : 1.0f;
+    return g_settings.shadow_quality == 2 ? 4.0f : g_settings.shadow_quality == 1 ? 2.0f : g_settings.shadow_quality == 3 ? 0.5f : 1.0f;
 }
 // Half-size effects (tests): the game draws some effects into half-size (800x450) targets - Sand's dust and sand clouds
 // over a half-size copy of the depth, the Wooded Kingdom's light shafts' source - and lays them over its picture.
@@ -862,7 +862,7 @@ static TexBackend *tex_backend(NvnTexture *t) {
     if (getenv("ODYSSEY_LOG_DEPTH_TEX") && renderer_format_is_depth(t->format))
         LOG("[tex] depth %ux%ux%u target %u fmt %#x flags %#x samples %u scalable %d\n", t->width, t->height, t->depth,
             t->target, t->format, t->flags, t->samples, b->scalable);
-    if (!b->scalable && tex_shadow_map(t) && shadow_factor() > 1) {
+    if (!b->scalable && tex_shadow_map(t) && shadow_factor() != 1.0f) {
         b->scalable = b->shadow = true;
         static int nlog;
         if (nlog++ < 8) LOG("[res] shadow map %ux%u (%u layers) drawn at %gx\n", t->width, t->height, t->target == 4 ? t->depth : 1,

@@ -1157,7 +1157,7 @@ static void mem_note_shadows(void) {
     uint64_t t[3];
     vk_tex_memory(t);
     int q = g_settings.shadow_quality;
-    double f2 = q == 2 ? 16 : q == 1 ? 4 : 1;
+    double f2 = q == 2 ? 16 : q == 1 ? 4 : q == 3 ? 0.25 : 1;
     double base = t[1] ? t[1] / f2 : 20.0 * 1048576;  // (Switch: not told apart from the other textures - about 20 MB)
     std::string n = std::string(tr("Graphics memory for the shadow maps:")) + " Switch ~" + mem_mb(base) + ", " +
                     tr("High") + " ~" + mem_mb(base * 4) + ", " + tr("Ultra") + " ~" + mem_mb(base * 16) + ".";
@@ -1853,12 +1853,15 @@ static void tab_graphics(void) {
         opt_choice("Texture detail", &g_settings.texture_detail, td, 3, 0, d, false);
     }
     {
-        static const char *sq[] = {"Switch", "High (2x)", "Ultra (4x)"};
+        static const char *sq[] = {"Low (0.5x)", "Switch", "High (2x)", "Ultra (4x)"};
+        static const int sq_value[] = {3, 0, 1, 2};
+        int sq_shown = g_settings.shadow_quality == 3 ? 0 : g_settings.shadow_quality == 1 ? 2 : g_settings.shadow_quality == 2 ? 3 : 1;
         mem_note_shadows();
-        opt_choice("Shadow quality", &g_settings.shadow_quality, sq, 3, 0,
-                   "Draws the game's shadow maps at 2x or 4x their size: sharper, steadier shadow edges without the "
-                   "stair steps. Costs some GPU time and video memory (Ultra: about 300 MB more). Switch: as on the "
-                   "Switch. Applies from the next area loaded.", false);
+        if (opt_choice("Shadow quality", &sq_shown, sq, 4, 1,
+                   "Draws the game's shadow maps at 0.5x, 1x, 2x or 4x their size. Low (0.5x) cuts shadow GPU cost by "
+                   "4x for older/integrated graphics. High/Ultra give sharper shadow edges (Ultra: ~300 MB more VRAM). "
+                   "Applies from the next area loaded.", false))
+            g_settings.shadow_quality = sq_value[sq_shown];
     }
     {
         static const char *sd[] = {"Switch", "High (2x)", "Very high (4x)"};
@@ -1988,7 +1991,7 @@ static void draw_preset_strip(float scale) {
                 g_settings.temporal_off = true; g_settings.upscaler = UPSCALE_BILINEAR; g_settings.frame_gen = FG_OFF;
                 g_settings.shadow_quality = 0; g_settings.texture_detail = 0; g_settings.draw_distance = 0;
                 g_settings.aniso = ANISO_GAME; g_settings.bloom_quality = 0; g_settings.ambient_occlusion = 0;
-                g_settings.early_fences = 1; g_settings.fast_arrival = true;
+                g_settings.deband = false; g_settings.early_fences = 1; g_settings.fast_arrival = true;
             } else {  // High-FPS
                 g_settings.res_mode = RES_DISPLAY; g_settings.console_mode = CONSOLE_DOCKED;
                 g_settings.game_dynres = false; g_settings.frame_rate = FPS_AUTO;

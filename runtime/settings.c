@@ -182,7 +182,8 @@ static void settings_low_end(bool note) {
     // 55.0 at 1440p. FSR 1 instead of bilinear cost too much there: Sand 1440p 60 -> 48.5.)
     if (igpu) {
         g_settings.res_mode = RES_Q50, g_settings.game_dynres = true, g_settings.console_mode = CONSOLE_DOCKED;
-        snprintf(what, sizeof what, "internal resolution 50%%, dynamic resolution");
+        g_settings.deband = false;  // avoids 2x VRAM/bandwidth RGBA16F promotion on bandwidth-limited iGPUs
+        snprintf(what, sizeof what, "internal resolution 50%%, dynamic resolution, smooth gradients off");
     }
     if (low_ram) {
         g_settings.memory = MEMORY_LOW;
@@ -657,7 +658,10 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "shader_preload")) g_settings.shader_preload = atoi(val) != 0;
         else if (!strcmp(key, "shader_known_only")) g_settings.shader_known_only = atoi(val) != 0;
-        else if (!strcmp(key, "shadow_quality")) g_settings.shadow_quality = atoi(val) < 0 ? 0 : atoi(val) > 2 ? 2 : atoi(val);
+        else if (!strcmp(key, "shadow_quality")) {
+            int v = !strcmp(val, "low") ? 3 : atoi(val);
+            g_settings.shadow_quality = v < 0 ? 0 : v > 3 ? 3 : v;
+        }
         else if (!strcmp(key, "bloom_quality"))  // (switch / high / off)
             g_settings.bloom_quality = !strcmp(val, "off") ? 2 : !strcmp(val, "high") || atoi(val) == 1 ? 1 : 0;
         else if (!strcmp(key, "ambient_occlusion"))  // (off / medium / high; 0.7.0's "on" was today's High)
