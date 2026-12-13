@@ -647,8 +647,6 @@ static void stage_draw(Cpu *c) {
         // (90: the gameplay frames are between ticks too)
         if (last_stage && draw_lead != 0.0f && odyssey_pose_enabled()) odyssey_pose_draw(c, draw_lead);
     }
-    // (the renderer is told which of the tick's draws this is: vulkan/exec.c renderer_extra_frame)
-    if (rq_enabled()) rq_push(RQ_EXTRA_FRAME, NULL, enabled && extra_draw);
     original_stage_draw(c);
 }
 
@@ -679,6 +677,8 @@ static void demo_draw(Cpu *c) {
 static void proc_draw(Cpu *c) {
     if (enabled && extra_draw) allocator_extra_draw(c);
     if (!extra_draw) prepared_scene_drew = false;
+    // (the renderer is told which of the tick's draws this is, whatever scene draws: vulkan/exec.c renderer_extra_frame)
+    if (rq_enabled()) rq_push(RQ_EXTRA_FRAME, NULL, enabled && extra_draw);
     original_draw(c);
     if (!extra_draw && prepared_scene_drew != last_draw_known) {
         static int nlog;

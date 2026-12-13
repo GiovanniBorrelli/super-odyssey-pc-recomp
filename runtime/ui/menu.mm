@@ -1858,9 +1858,10 @@ static void tab_graphics(void) {
         int sq_shown = g_settings.shadow_quality == 3 ? 0 : g_settings.shadow_quality == 1 ? 2 : g_settings.shadow_quality == 2 ? 3 : 1;
         mem_note_shadows();
         if (opt_choice("Shadow quality", &sq_shown, sq, 4, 1,
-                   "Draws the game's shadow maps at 0.5x, 1x, 2x or 4x their size. Low (0.5x) cuts shadow GPU cost by "
-                   "4x for older/integrated graphics. High/Ultra give sharper shadow edges (Ultra: ~300 MB more VRAM). "
-                   "Applies from the next area loaded.", false))
+                   "Draws the game's shadow maps at half, 2x or 4x their size. Low: less GPU time for integrated and "
+                   "older graphics, with rougher shadow edges. High / Ultra: sharper, steadier shadow edges without the "
+                   "stair steps, for some GPU time and video memory (Ultra: about 300 MB more). Switch: as on the "
+                   "Switch. Applies from the next area loaded.", false))
             g_settings.shadow_quality = sq_value[sq_shown];
     }
     {

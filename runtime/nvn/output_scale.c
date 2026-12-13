@@ -61,8 +61,7 @@ static void dyn_update(double now, double gpu_ms) {
     g_dyn_n = g_dyn_gpu_n = 0;
     if (now < g_dyn_cool_until) return;
     double prev = g_dyn;
-    double target_fps = (g_settings.frame_rate > 60 && g_settings.frame_rate <= 240) ? (double)g_settings.frame_rate : 60.0;
-    double target_ms = 1000.0 / target_fps;
+    double target_ms = 1000.0 / settings_game_hz();  // (g_settings.frame_rate is an FPS_* index, not a rate)
     bool slow = avg_dt > target_ms * 1.045 || (avg_gpu >= 0 && avg_gpu > target_ms * 0.87);
     if (slow) {
         g_dyn = fmax(0.5, g_dyn - (avg_dt > target_ms * 1.32 ? 0.1 : 0.05));

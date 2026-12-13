@@ -610,9 +610,11 @@ static uint32_t *vk_glsl_to_spirv_(const char *src, int stage, const char *name,
     shaderc_compile_options_t o = shaderc_compile_options_initialize();
     shaderc_compile_options_set_target_env(o, shaderc_target_env_vulkan,
                                            g_vk.vk13 ? shaderc_env_version_vulkan_1_3 : shaderc_env_version_vulkan_1_2);
-    static int opt_env = -2;
-    if (opt_env == -2) { const char *e = getenv("ODYSSEY_VK_OPT"); opt_env = e && *e ? atoi(e) != 0 : -1; }
-    bool opt = opt_env >= 0 ? opt_env != 0 : g_vk.headless;  // offline --prepare-shaders gets -O; live play stays -O0
+    // -O0 in the offline preparation too. Measured with -O there (780M, 1.4.1, 2026-12-13): 55 minutes instead of 5 and
+    // 127 GB of memory for the first 31 programs; then the main scene pass took 13 ms instead of 4.5, 35 ms at a
+    // kingdom's arrival, where 2 of 6 runs lost the GPU - and no pass got faster
+    static int opt = -1;
+    if (opt < 0) { const char *e = getenv("ODYSSEY_VK_OPT"); opt = e && atoi(e) != 0; }
     shaderc_compile_options_set_optimization_level(o, opt ? shaderc_optimization_level_performance
                                                           : shaderc_optimization_level_zero);
     shaderc_compilation_result_t r = shaderc_compile_into_spv(comp, src, strlen(src), kind_of(stage), name, "main", o);

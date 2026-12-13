@@ -203,14 +203,15 @@ static void *vk_dlss_probe_thread(void *arg) { (void)arg; vk_dlss_probe_run(); r
 #endif
 
 // Which graphics card: the menu's choice by its name (settings gpu), else discrete first, then integrated;
-// ODYSSEY_GPU=<index> overrides both. Vulkan 1.2+ (1.3+ preferred on ties). Also used for prep_identity.
+// ODYSSEY_GPU=<index> overrides both. Vulkan 1.2+; any card with 1.3 goes before one without (an older laptop's discrete
+// card next to newer integrated graphics: the integrated one runs the tested path). Also used for prep_identity.
 static int gpu_score(uint32_t i, const VkPhysicalDeviceProperties *p) {
     if (p->apiVersion < VK_API_VERSION_1_2) return -1;
     const char *env = getenv("ODYSSEY_GPU");
     if (env && *env) { if (atoi(env) == (int)i) return 100; }
     else if (g_settings.gpu[0] && !strcmp(g_settings.gpu, p->deviceName)) return 100;
-    int base = p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 6 : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 4 : 2;
-    return base + (p->apiVersion >= VK_API_VERSION_1_3 ? 1 : 0);
+    int base = p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+    return base + (p->apiVersion >= VK_API_VERSION_1_3 ? 3 : 0);
 }
 
 // Cached best Vulkan 1.3 physical device properties across pre-device boot probes (Streamline, low-end detection,
@@ -302,7 +303,7 @@ static void pick_device(void) {
         if (!listed && g_gpu_count < 8) snprintf(g_gpu_names[g_gpu_count++], sizeof g_gpu_names[0], "%s", p.deviceName);
         if (score > best_score) { best_score = score; best = (int)i; }
     }
-    if (best < 0) FATAL("no Vulkan 1.3 device\n");
+    if (best < 0) FATAL("no Vulkan 1.2 device\n");
     if (g_settings.gpu[0] && best_score < 100)
         LOG("[vk] the chosen graphics card \"%s\" isn't there: picked automatically\n", g_settings.gpu);
     g_vk.phys = pd[best];
@@ -552,6 +553,10 @@ static void create_device(void) {
             }
         }
     }
+    // (these states are only ever set while drawing: without the functions every draw would come out wrong)
+    if (!g_vk.vk13 && !(has_eds1 && has_eds2))
+        FATAL("%s: its driver has neither Vulkan 1.3 nor the extended dynamic state extensions; a newer graphics driver may add them\n",
+              g_vk.props.deviceName);
     if (!g_vk.vk13 && !force_vk12) {
         if (has_ext(ep, ne, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) {
             VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &sync2_ext};

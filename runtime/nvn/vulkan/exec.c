@@ -3133,7 +3133,7 @@ static NvnTexture *pass_lin[8];  // the open pass's linear colour targets (a pit
 static int pass_nlin;
 static void linear_writeback(void);
 static bool fb_disjoint_barrier;  // (resolve_feedback) a barrier since the last pass ended: earlier passes' writes visible
-// Deferred full-target clear folding (ODYSSEY_FOLD_CLEARS=0 disables): absorbs full-scissor color/depth/stencil
+// Deferred full-target clear folding (ODYSSEY_FOLD_CLEARS=1 enables; off: no gain measured on the 780M or the Deck): absorbs full-scissor color/depth/stencil
 // clears before a pass opens into the next begin_pass()'s LOAD_OP_CLEAR, eliminating ~20+ clear-only passes/barriers per frame.
 static struct {
     bool active;
@@ -3199,14 +3199,17 @@ static void vk_end_pass_at(int line) {
 
 static uint32_t level_extent(uint32_t v, uint32_t lv) { v >>= lv; return v ? v : 1; }
 
+// ODYSSEY_NARROW_BARRIERS=1: only the stages passes use (off: no gain measured on the 780M or the Deck).
 static void vk_pass_barrier(VkCommandBuffer cb) {
     static int narrow = -1;
-    if (narrow < 0) { const char *e = getenv("ODYSSEY_NARROW_BARRIERS"); narrow = !e || atoi(e) != 0; }
+    if (narrow < 0) { const char *e = getenv("ODYSSEY_NARROW_BARRIERS"); narrow = e && atoi(e) != 0; }
     if (!narrow) { vk_full_barrier(cb); return; }
     VkMemoryBarrier2 mb = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
         .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                          VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
         .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
@@ -3225,6 +3228,11 @@ static void vk_pass_barrier(VkCommandBuffer cb) {
 static void begin_hud_pass(VkCommandBuffer cb);
 static void begin_pass(void) {
     if (in_pass && !st.rt_dirty && pass_hud == hud_want) return;
+    if (pclear.active && hud_want) {  // (a layout's draw next: the clear goes into the game's picture, not the HUD layer)
+        hud_want = false;
+        flush_pending_clear();
+        hud_want = true;
+    }
     bool had_pclear = pclear.active;
     uint8_t pc_cmask = pclear.color_mask;
     VkClearColorValue pc_cval[8];
@@ -3306,10 +3314,11 @@ static void begin_pass(void) {
         ca[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         ca[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         bool fresh = (int)renderer_texture_level_fresh(t) | (int)renderer_texture_frame_fresh(t);  // both: each marks its state
+        bool first = renderer_texture_first_write(t);  // (marks its state too)
         if (had_pclear && (pc_cmask & (1u << i))) {
             ca[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             ca[i].clearValue.color = pc_cval[i];
-        } else if (renderer_texture_first_write(t) || fresh) {
+        } else if (first || fresh) {
             ca[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             ca[i].clearValue.color.float32[3] = fresh ? 0.0f : 1.0f;
         }
@@ -3443,7 +3452,8 @@ static void begin_pass(void) {
     }
     in_pass = true;
     pass_color_drawn = false;
-    pass_depth_written = pass_depth_sampled = false;
+    pass_depth_written = had_pclear && ((pc_d && has_d) || (pc_s && has_s));
+    pass_depth_sampled = false;
     vp_sx = pass_sx; vp_sy = pass_sy; vp_ox = 0; vp_oy = 0;
     stat_passes++;
 }
@@ -3808,7 +3818,7 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     if ((depth || stencil) && in_pass && pass_depth_sampled) { vk_end_pass(); st.rt_dirty = true; }  // (direct depth reads)
     bool simple = (index < 0 || (mask & 0xF) == 0xF) && (!stencil || (smask & 0xFF) == 0xFF);
     static int fold_clears = -1;
-    if (fold_clears < 0) { const char *e = getenv("ODYSSEY_FOLD_CLEARS"); fold_clears = !e || atoi(e) != 0; }
+    if (fold_clears < 0) { const char *e = getenv("ODYSSEY_FOLD_CLEARS"); fold_clears = e && atoi(e) != 0; }
     if (fold_clears && simple && (!in_pass || st.rt_dirty) && !hud_want) {
         if (in_pass) vk_end_pass();
         int tw = 0, th = 0;
@@ -8743,6 +8753,7 @@ static void resolve_feedback(Prog *pr) {
         for (int i = 0; i < infos[sg]->ntex; i++) {
             NvnTexture *t = shader_texture_object(sg, &infos[sg]->tex[i]);
             if (!is_attachment(t)) continue;
+            if (pclear.active) flush_pending_clear();  // (read by this draw: cleared before the copy or the read in place)
             if (feedback_disjoint(t, shader_texture_entry(sg, &infos[sg]->tex[i]))) {
                 // (the level read was written by an earlier pass: its writes before this draw's reads, once a pass -
                 // as the copy did, without the copy)
@@ -10822,7 +10833,10 @@ static bool ui2d_covers_screen(const float *u, uint64_t size, bool *tall) {
 // each time. (render thread) g_extra_frame: the lists being run are an extra draw's (rqueue.c RQ_EXTRA_FRAME).
 // ODYSSEY_LOG_SHADOW=1: per 600 frames, the shadow maps' draws in first and extra draws, and which layers.
 // ODYSSEY_SHADOW_REUSE=1: an extra draw's shadow map draws and clears are left out - the maps keep what the tick's
-// first draw rendered.
+// first draw rendered. Off, for tests only: the sun's shadow map turns with the camera, in extra draws too, so a kept
+// one is read with another matrix and the shadows jump while the camera turns. Measured at 120 FPS (2026-12-13, the
+// Metro Kingdom): 2-3% of the GPU time on a 780M, nothing on an RTX 4090 - and standing still, where keeping it is
+// right, 1-2%. (Only the maps of single objects have the same matrix in both draws.)
 static bool g_extra_frame;
 void renderer_extra_frame(bool on) { g_extra_frame = on; }
 static bool shadow_pass_extra(bool is_clear) {
@@ -10830,7 +10844,7 @@ static bool shadow_pass_extra(bool is_clear) {
     if (!d || d->width != d->height) return false;
     static int log = -1, reuse = -1;
     if (log < 0) log = getenv("ODYSSEY_LOG_SHADOW") != NULL;
-    if (reuse < 0) { const char *e = getenv("ODYSSEY_SHADOW_REUSE"); reuse = !e || atoi(e) != 0; }
+    if (reuse < 0) { const char *e = getenv("ODYSSEY_SHADOW_REUSE"); reuse = e && atoi(e) != 0; }
     if (log) {
         static uint64_t n[2][2], layers[2], last;
         n[g_extra_frame][is_clear]++;
