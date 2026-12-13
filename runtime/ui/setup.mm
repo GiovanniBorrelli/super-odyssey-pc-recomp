@@ -1574,7 +1574,7 @@ void setup_draw(float scale, void *font_v, void *font_big_v) {
         ImVec2 p = ImGui::GetCursorScreenPos();
         float h = 14 * scale;
         ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(p, ImVec2(p.x + colw, p.y + h), theme_u32(kSurfaceV), 4 * scale);
+        dl->AddRectFilled(p, ImVec2(p.x + colw, p.y + h), theme_u32(kBoxV), 4 * scale);
         dl->AddRectFilled(p, ImVec2(p.x + colw * fminf(fmaxf(f, 0), 1), p.y + h), theme_u32(kAccentV), 4 * scale);
         ImGui::Dummy(ImVec2(colw, h));
         ImGui::Dummy(ImVec2(0, 8 * scale));

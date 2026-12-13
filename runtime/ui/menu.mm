@@ -1101,7 +1101,7 @@ static void memory_bars(float scale) {
         ImVec2 p = ImGui::GetCursorScreenPos();
         float target_f = fminf(bars[i].used / bars[i].total, 1);
         float f = ui_anim_float(0x9000u + (ImGuiID)i, target_f, 10.0f, target_f);
-        ImU32 col = f < 0.88f ? IM_COL32(76, 175, 90, 255) : theme_u32(kAccentV);  // green; Mario Red near limit
+        ImU32 col = f < 0.88f ? (g_theme->dark ? IM_COL32(44, 122, 58, 255) : IM_COL32(76, 175, 90, 255)) : theme_u32(kAccentV);  // green; Mario Red near limit
         warn |= target_f >= 0.9f;
         char txt[96];
         snprintf(txt, sizeof txt, "%.1f / %.1f GB", bars[i].used / 1024, bars[i].total / 1024);
@@ -2644,6 +2644,10 @@ static void tab_system(float scale) {
     action_guide_section();
 
     opt_section("Interface");
+    if (opt_toggle("Dark mode", &g_settings.menu_dark, false,
+                   "Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options "
+                   "stays light, like the game's pages. Changes at once."))
+        settings_save();
     if (opt_toggle("Reduce menu animations", &g_settings.reduce_motion, false,
                    "Disables smooth easing, gliding tab pills, animated sliders, and pulsing focus effects in the UI. "
                    "Changes at once."))
@@ -2800,14 +2804,17 @@ static void quit_dialog(float scale) {
     if (ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted(tr("Progress since your last save will be lost."));
         ImGui::Spacing();
-        if (ImGui::Button(tr("Cancel"), ImVec2(136 * scale, 0)) ||
+        auto wide = [&](const char *t, float w) {  // (a longer word in this font or language widens its button)
+            return fmaxf(w * scale, ImGui::CalcTextSize(t).x + 2 * ImGui::GetStyle().FramePadding.x);
+        };
+        if (ImGui::Button(tr("Cancel"), ImVec2(wide(tr("Cancel"), 136), 0)) ||
             ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             g_quit_prompt = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
-        if (ImGui::Button(tr("Quit to Desktop"), ImVec2(242 * scale, 0)) && g_quit_prompt.load()) {
+        if (ImGui::Button(tr("Quit to Desktop"), ImVec2(wide(tr("Quit to Desktop"), 242), 0)) && g_quit_prompt.load()) {
             settings_save();
             SDL_Event q = {};
             q.type = SDL_EVENT_QUIT;
@@ -4240,6 +4247,11 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::GetStyle().MouseCursorScale = fmaxf(1.0f, scale / 0.68f);
         style_scale = scale;
     }
+    // Dark mode, changed at once; the game's own page and its exit question keep the game's light look
+    if (theme_pick(open && !setup && (g_native_page.load() || g_quit_only.load()))) {
+        style_colors(base);
+        style_colors(ImGui::GetStyle());
+    }
 #ifdef __APPLE__
     ImGui_ImplMetal_NewFrame(rp);
 #else
@@ -4262,13 +4274,16 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::SetNextWindowPos(ImVec2(right ? io.DisplaySize.x - margin : margin, bottom ? io.DisplaySize.y - margin : margin),
                                 ImGuiCond_Always, ImVec2(right ? 1 : 0, bottom ? 1 : 0));
         ImGui::SetNextWindowBgAlpha(advanced ? g_settings.overlay_opacity * 0.01f : 0.5f);
+        const Theme *menu_theme = g_theme;
         if (advanced) {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * scale, 3 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * scale, 12 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12 * scale);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1 * scale);
             ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));  // (black, as the menu: see-through by the opacity)
+            g_theme = &k_theme_dark;  // (on black: light words whatever the menu's look; the light look's were hard to read)
             ImGui::PushStyleColor(ImGuiCol_Border, kLineV);
+            ImGui::PushStyleColor(ImGuiCol_Text, kTextV);
         }
         ImGui::Begin("##fps", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
@@ -4278,7 +4293,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         else ImGui::Text("%.0f fps", io.Framerate);
         ImGui::PopFont();
         ImGui::End();
-        if (advanced) { ImGui::PopStyleColor(2); ImGui::PopStyleVar(4); }
+        if (advanced) { ImGui::PopStyleColor(3); ImGui::PopStyleVar(4); }
+        g_theme = menu_theme;
     }
 
     if (!setup) {  // a new release found at start: a note in the corner for a few seconds (the menu's Updates page has it)

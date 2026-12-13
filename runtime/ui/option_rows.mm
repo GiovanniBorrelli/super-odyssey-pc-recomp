@@ -36,7 +36,29 @@ const Theme k_theme_game = {
     .footer = THEME_RGB(255, 255, 255, 1.0f), .footer_ink = THEME_RGB(184, 151, 0, 1.0f),
     .glass = THEME_RGB(0, 0, 0, 1.0f),
 };
+// Dark mode: the same shapes on a charcoal page - the selected row a lighter bar, the red and the gold a little brighter
+const Theme k_theme_dark = {
+    .game = true, .dark = true, .round = 0,
+    .panel = THEME_RGB(30, 30, 32, 1.0f), .sidebar = THEME_RGB(22, 22, 24, 1.0f),
+    .surface = THEME_RGB(30, 30, 32, 1.0f), .surface_hover = THEME_RGB(66, 66, 70, 1.0f),
+    .box = THEME_RGB(46, 46, 49, 1.0f), .box_hot = THEME_RGB(84, 84, 89, 1.0f),
+    .accent = THEME_RGB(236, 36, 50, 1.0f), .accent_hot = THEME_RGB(255, 72, 84, 1.0f),
+    .accent_deep = THEME_RGB(176, 12, 26, 1.0f), .accent_rest = THEME_RGB(214, 40, 54, 0.9f),
+    .accent_tint = THEME_RGB(236, 36, 50, 0.20f), .accent_soft = THEME_RGB(240, 200, 84, 1.0f),
+    .gold = THEME_RGB(236, 36, 50, 1.0f), .coin = THEME_RGB(240, 196, 60, 1.0f),
+    .restart_bg = THEME_RGB(96, 68, 12, 0.75f),
+    .text = THEME_RGB(238, 238, 236, 1.0f), .text_dim = THEME_RGB(176, 176, 174, 1.0f), .text_off = THEME_RGB(112, 112, 114, 1.0f),
+    .line = THEME_RGB(255, 255, 255, 0.16f), .rim = THEME_RGB(255, 255, 255, 0.12f),
+    .warn = THEME_RGB(255, 196, 92, 1.0f),
+    .footer = THEME_RGB(18, 18, 20, 1.0f), .footer_ink = THEME_RGB(222, 186, 52, 1.0f),
+    .glass = THEME_RGB(255, 255, 255, 1.0f),
+};
 const Theme *g_theme = &k_theme_game;
+bool theme_pick(bool light) {
+    const Theme *want = g_settings.menu_dark && !light ? &k_theme_dark : &k_theme_game, *was = g_theme;
+    g_theme = want;
+    return want != was;
+}
 
 static bool g_only;  // (opt_native: the game's page)
 static bool g_cap_want;  // (the game's page: the selected row's cap, glided there by opt_end)

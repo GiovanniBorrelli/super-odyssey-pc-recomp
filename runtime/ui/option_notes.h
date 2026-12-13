@@ -117,6 +117,7 @@ static const OptionNote k_option_notes[] = {
     // ---- Updates
     {"Check at start", "Looks for a new version each time the game starts.", "On (the default)."},
     {"Menu language", "Language used for this settings menu and the configuration screen.", "Auto (follows the game's language if translated, else English)."},
+    {"Dark mode", "Dark colours for this menu and the start page.", "Off (the default). On if the light page is too bright for you."},
     {"Reduce menu animations", "Disables smooth easing, gliding pills, and pulsing focus effects in the UI.", "Off (the default). On if you prefer instant transitions."},
     // ---- Mods (Mods > Online)
     {"Online multiplayer (SMOO-Plus)", "Gives the game a network connection and runs SMOO-Plus's code (the copy the app downloads, or one in mods/), for online co-op.",

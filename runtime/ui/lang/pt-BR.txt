@@ -801,3 +801,7 @@ PC Settings	Configurações do PC
 All settings	Todas as configurações
 Every setting, in the whole menu. F1 opens it too.	Todas as configurações, no menu completo. F1 também o abre.
 More	Mais
+Dark mode ||| Modo escuro
+Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options stays light, like the game's pages. Changes at once. ||| Mostra este menu e a página inicial em cores escuras. A página PC Settings nas Opções do jogo continua clara, como as do jogo. Muda na hora.
+Dark colours for this menu and the start page. ||| Cores escuras para este menu e a página inicial.
+Off (the default). On if the light page is too bright for you. ||| Desligado (padrão). Ligue se a página clara for brilhante demais para você.

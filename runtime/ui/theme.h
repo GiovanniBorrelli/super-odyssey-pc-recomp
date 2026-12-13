@@ -7,9 +7,10 @@
 #define THEME_RGB(r, g, b, a) ImVec4((r) / 255.0f, (g) / 255.0f, (b) / 255.0f, (a))
 
 // The colours in use: the game's Options screen's (#130, owner 2026-12-11: the black look is gone) - a light page, dark
-// text, square white bars, a gold-lined white footer.
+// text, square white bars, a gold-lined white footer - or the same look dark (System > "Dark mode", menu_dark).
 struct Theme {
     bool game;              // the game's look
+    bool dark;              // its dark version
     float round;            // corner radii, times this
     ImVec4 panel;           // main menu canvas & start card
     ImVec4 sidebar;         // tab bar, description card, info boxes
@@ -28,7 +29,9 @@ struct Theme {
     ImVec4 glass;           // a light film over the surface: hovered tab, alternate table rows, scroll bars
 };
 extern const Theme *g_theme;                       // option_rows.mm
-extern const Theme k_theme_game;
+extern const Theme k_theme_game, k_theme_dark;
+// Takes the look the player chose (light: a page drawn as one of the game's own, always light); true when it changed
+bool theme_pick(bool light);
 #define kPanelV        (g_theme->panel)
 #define kSidebarV      (g_theme->sidebar)
 #define kSurfaceV      (g_theme->surface)

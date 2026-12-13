@@ -580,3 +580,7 @@ PC Settings	PC 设置
 All settings	所有设置
 Every setting, in the whole menu. F1 opens it too.	在完整菜单中查看所有设置。也可按 F1 打开。
 More	更多
+Dark mode ||| 深色模式
+Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options stays light, like the game's pages. Changes at once. ||| 以深色显示此菜单和开始页面。游戏自带选项中的“PC Settings”页面保持浅色，与游戏页面一致。立即生效。
+Dark colours for this menu and the start page. ||| 此菜单和开始页面使用深色。
+Off (the default). On if the light page is too bright for you. ||| 关（默认）。如果觉得浅色页面太亮，请打开。

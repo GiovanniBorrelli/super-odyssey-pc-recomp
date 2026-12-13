@@ -756,3 +756,7 @@ PC Settings	PC 설정
 All settings	모든 설정
 Every setting, in the whole menu. F1 opens it too.	모든 설정을 전체 메뉴에서 봅니다. F1로도 열 수 있습니다.
 More	더 보기
+Dark mode ||| 다크 모드
+Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options stays light, like the game's pages. Changes at once. ||| 이 메뉴와 시작 화면을 어두운 색으로 표시합니다. 게임 자체 옵션의 PC Settings 페이지는 게임 화면처럼 밝게 유지됩니다. 바로 적용됩니다.
+Dark colours for this menu and the start page. ||| 이 메뉴와 시작 화면의 어두운 색.
+Off (the default). On if the light page is too bright for you. ||| 끔(기본값). 밝은 화면이 너무 눈부시면 켜세요.
