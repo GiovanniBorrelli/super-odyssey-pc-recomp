@@ -66,6 +66,13 @@ static bool unprepared_scene(void) {
     if (known_only < 0) { const char *e = getenv("ODYSSEY_EXTRA_DRAW_SCENES"); known_only = !(e && !strcmp(e, "all")); }
     return known_only && hooks_ok && !__atomic_load_n(&last_draw_known, __ATOMIC_RELAXED);
 }
+// The rate the scene on show is meant to be drawn at: the setting, or 60 where the game runs at its own 60 (loading, a
+// scene without extra draws). Not the rates a slow PC is held at (odyssey_native_hz): the dynamic resolution
+// (nvn/output_scale.c) lowers the picture to get back to the setting.
+int odyssey_wanted_hz(void) {
+    int want = settings_game_hz();
+    return want > 60 && (!odyssey_native_120_enabled() || unprepared_scene()) ? 60 : want;
+}
 int odyssey_native_hz(void) {
     int want = settings_game_hz();
     if (want < 60) return want;  // 30 / 40 / 45 FPS caps (#244): VI paces at cap, GameplayClock catches up 60 Hz logic

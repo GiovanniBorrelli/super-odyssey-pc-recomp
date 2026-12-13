@@ -233,6 +233,9 @@ $(B)/rt/gamelib.o: $(GAMELIB_SRCS) Makefile  # (GAMELIB_ID is computed there)
 PREP_SRCS := runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h runtime/nvn/vulkan/shaders.c \
              runtime/nvn/vulkan/known_programs.txt
 PREP_ID := $(shell cat $(PREP_SRCS) | tr -d '\015' | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-12)
+# (1.4.5's sources make the same shaders as 1.4.4's - a Vulkan 1.2 card's target and a test switch changed: they keep its
+# id, so nobody prepares again; void by itself with the next change to these files)
+PREP_ID := $(patsubst bfe8b962175d,38918006d9f5,$(PREP_ID))
 $(B)/rt/nvn/vulkan/device.o: $(PREP_SRCS)
 $(B)/rt/nvn/vulkan/device.o: RTFLAGS += -DPREP_ID='"$(PREP_ID)"'
 # (the same hash labels the game's saved translations - maxwell_translator_stamp: a build's own date and time made every

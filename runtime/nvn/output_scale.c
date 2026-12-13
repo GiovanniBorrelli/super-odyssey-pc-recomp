@@ -48,10 +48,17 @@ static int g_dyn_n, g_dyn_gpu_n, g_dyn_good;
 static double g_dyn_cool_until, g_dyn_probe_wait = 5.0, g_dyn_probe_at;
 static double g_dyn_last_raise = -100;
 
+extern int odyssey_wanted_hz(void);  // (hle/odyssey_120.c)
+
 static void dyn_update(double now, double gpu_ms) {
     double dt = g_last_t > 0 ? (now - g_last_t) * 1000.0 : 16.7;
     g_last_t = now;
     if (dt > 250) return;  // (loading, menus, a stall: not the GPU's steady state)
+    // (by the scene: the title screen and loading run at 60 with the 120 setting too - held against 120 they took a fast
+    // card down to half the resolution before the game began, and it took minutes to come back)
+    static int hz;
+    int want = odyssey_wanted_hz();
+    if (want != hz) { hz = want, g_dyn_dt_sum = g_dyn_gpu_sum = 0, g_dyn_n = g_dyn_gpu_n = 0; return; }
     g_dyn_dt_sum += dt;
     g_dyn_n++;
     if (gpu_ms >= 0) { g_dyn_gpu_sum += gpu_ms; g_dyn_gpu_n++; }
@@ -61,7 +68,7 @@ static void dyn_update(double now, double gpu_ms) {
     g_dyn_n = g_dyn_gpu_n = 0;
     if (now < g_dyn_cool_until) return;
     double prev = g_dyn;
-    double target_ms = 1000.0 / settings_game_hz();  // (g_settings.frame_rate is an FPS_* index, not a rate)
+    double target_ms = 1000.0 / hz;
     bool slow = avg_dt > target_ms * 1.045 || (avg_gpu >= 0 && avg_gpu > target_ms * 0.87);
     if (slow) {
         g_dyn = fmax(0.5, g_dyn - (avg_dt > target_ms * 1.32 ? 0.1 : 0.05));
