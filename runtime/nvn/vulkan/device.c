@@ -625,9 +625,11 @@ static void create_device(void) {
     }
     g_vk.pbin = pbf.pipelineBinaries;
     LOG("[vk] pipeline binaries: %s\n", g_vk.pbin ? "on" : pbin_wanted(g_vk.props.vendorID) ? "off (not supported)" : "off (pipeline cache instead)");
-    {   // (the game, binaries off: a folder of them from before is of no use any more - removed in the background)
+    {   // (the game, binaries off: a folder of them from before is of no use any more - removed in the background. Not
+        // with the classic render passes of a Vulkan 1.2 card or an old driver: the PC's other card may have prepared
+        // them, and its next start then compiled everything again while playing - 1-2.5 s freezes on a Deck, 2026-12-13)
         struct stat pst;
-        if (!g_vk.pbin && !g_vk.headless && stat("cache/pbin", &pst) == 0 && rename("cache/pbin", "cache/old-pbin") == 0) {
+        if (!g_vk.pbin && !g_vk.legacy_renderpass && !g_vk.headless && stat("cache/pbin", &pst) == 0 && rename("cache/pbin", "cache/old-pbin") == 0) {
             pthread_t t;
             if (pthread_create(&t, NULL, remove_old_pbin, NULL) == 0) pthread_detach(t);
         }
