@@ -307,6 +307,9 @@ static _Atomic bool pause_menu_open;
 bool odyssey_pause_menu_open(void) { return atomic_load(&pause_menu_open); }
 static void pause_appear(Cpu *c) { atomic_store(&pause_menu_open, true); original_pause_appear(c); }
 static void pause_kill(Cpu *c) { atomic_store(&pause_menu_open, false); original_pause_kill(c); }
+// (odyssey_warp.c, a new scene's init) A save loaded from the pause menu's Options takes the scene down with the menu
+// still up, without its kill: the new scene counted as paused, its sides cut, until the next pause and resume (#289)
+void odyssey_pause_menu_forget(void) { atomic_store(&pause_menu_open, false); }
 
 static GuestFn original_follow_update;
 static uint32_t follow_speed_off, follow_angle_off, follow_vholder_off;  // (1.0.0: 0x1e4 / 0x1b8 / 0x150; 1.4.1: +8)

@@ -200,6 +200,8 @@ int odyssey_first_scene_warmup(void) {
 static int g_now, g_nlw;  // (the surface log's waves, below: a new scene's are new)
 static void surface_probe(Cpu *c);
 static void stage_scene_init(Cpu *c) {
+    extern void odyssey_pause_menu_forget(void);  // (hle/odyssey_120.c)
+    odyssey_pause_menu_forget();
     input_motion_settle();
     g_scene_new = true;
     g_now = g_nlw = 0;
