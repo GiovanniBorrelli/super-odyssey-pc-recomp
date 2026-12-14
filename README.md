@@ -195,7 +195,7 @@ For a graphics glitch, pressing **F9** where it happens saves the frame's detail
 ## Settings
 
 Open the menu with **F1** or **F8** (controller: Home / Guide button, or Back + Start). **Esc** pauses the game like a
-native PC game; its **Options > PC Settings** opens the same menu, with every setting, in the game's own look. The categories are tabs
+native PC game; its **Options > PC Settings** has every setting too, on pages the game draws itself. In the F1 menu the categories are tabs
 along the top: L / R (Q / E) switch them from anywhere, Down / A goes into the page, B / Esc comes back. Left / Right
 change the selected option. In game, the right side shows the game itself as you change settings, and below it what
 the selected option does and what is recommended. The bar at the bottom shows what your buttons do.

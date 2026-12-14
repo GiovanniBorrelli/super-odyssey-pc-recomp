@@ -2453,6 +2453,11 @@ const char *renderer_stats(void) {
                      (unsigned long long)prof_tex_watch_skips, (unsigned long long)prof_gmem_binds, (unsigned long long)prof_splits,
                      (unsigned long long)prof_splits_skipped, atomic_load(&g_submit_ns) / 1e6);
             prof_tex_watch_skips = prof_gmem_binds = prof_splits = prof_splits_skipped = 0;
+            extern uint64_t prof_sbcopy[3];
+            n = strlen(stats_text);
+            snprintf(stats_text + n, sizeof stats_text - n, " | draw tables copied %llu (%llu KB), in place %llu",
+                     (unsigned long long)prof_sbcopy[0], (unsigned long long)(prof_sbcopy[1] >> 10), (unsigned long long)prof_sbcopy[2]);
+            prof_sbcopy[0] = prof_sbcopy[1] = prof_sbcopy[2] = 0;
             extern uint64_t prof_gw[5];
             n = strlen(stats_text);
             snprintf(stats_text + n, sizeof stats_text - n, " | gpu writes: linear %llu, compute back %llu, stores cs %llu vs %llu fs %llu",
@@ -8996,6 +9001,10 @@ uint64_t vk_cq_last(void);
 static int gwin_state;  // (the windowed heap import: below, gmem_info)
 static VkBuffer gwin_buf[6];
 static uint64_t gwin_base[6], gwin_size[6];
+static bool sbcopy_on[2];        // (sbcopy_select) the stage's storage buffers are copied for this draw ...
+static VkSpan sbcopy_span;       // ... into one block, each at its offset in it
+static uint64_t sbcopy_size;
+static uint32_t sbcopy_at[16];   // (~0: not one the shader reads)
 // (#193) the placed heap bound from a per-draw offset, where it is over the GPU's maxStorageBufferRange: gslide_on
 static int gslide = -1;
 static uint64_t gslide_cap;
@@ -9029,7 +9038,14 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
             float maxpt = g_vk.props.limits.pointSizeRange[1] > 0 ? g_vk.props.limits.pointSizeRange[1] : 2048.0f;
             memcpy(&drv[0x610 / 4], &maxpt, 4);
         }
-        if ((gwin_state == 1 || gslide == 1) && si->uses_gmem && gwin_buf[stage]) {  // (windowed import / slid binding: addresses within the stage's window)
+        if (stage < 2 && sbcopy_on[stage]) {  // (copied: addresses within the copy)
+            for (int i = 0; i < 16; i++) {
+                if (sbcopy_at[i] == ~0u) continue;
+                uint64_t a = HEAP_BASE + sbcopy_at[i];
+                uint32_t *e = &drv[(0x110 + 0x100 * (stage == 1 ? 4 : 0) + 16 * i) / 4];
+                e[0] = (uint32_t)a; e[1] = (uint32_t)(a >> 32);
+            }
+        } else if ((gwin_state == 1 || gslide == 1) && si->uses_gmem && gwin_buf[stage]) {  // (windowed import / slid binding: addresses within the stage's window)
             uint32_t base = stage == 5 ? 0x310 : 0x110 + 0x100 * (stage == 1 ? 4 : 0);
             for (int i = 0; i < 16; i++) {
                 uint64_t a = st.sbuf[stage][i].addr;
@@ -9291,6 +9307,16 @@ static void gwin_decide(uint64_t want) {
     vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
     bool too_big = p13.maxBufferSize && want > p13.maxBufferSize;
     if (!e && too_big) gwin_state = 1;
+    // ... and one whose shaders can't be given that much of a buffer at once: Intel's Windows drivers say 1 GB, and what
+    // lay past it was undefined (Iris Xe, #271). (Below 4 GB only: NVIDIA and AMD say 4 GB, over the normal heap.)
+    uint64_t bind_max = g_vk.props.limits.maxStorageBufferRange;
+    const char *em = getenv("ODYSSEY_VK_STORAGE_RANGE_MB");  // (a smaller limit, for tests)
+    if (em && atoi(em) > 0) bind_max = (uint64_t)atoi(em) << 20;
+    if (!e && !gwin_state && want > bind_max) {
+        gwin_state = 1;
+        LOG("[vk] the guest heap (%llu MB) is over what this GPU's shaders can be given at once (%llu MB): imported in windows\n",
+            (unsigned long long)(want >> 20), (unsigned long long)(bind_max >> 20));
+    }
     if (too_big) LOG("[vk] the guest heap (%llu MB) is over this GPU's largest buffer (%llu MB)%s\n", (unsigned long long)(want >> 20),
                      (unsigned long long)(p13.maxBufferSize >> 20), e ? "" : ": imported in windows");
     gwin_cap = budget / 8;
@@ -9480,6 +9506,7 @@ static VkDescriptorBufferInfo gmem_info(void) {
 
 // A stage's global memory binding: its window (gwin_select, made by stage_set) or the whole heap
 static VkDescriptorBufferInfo gmem_info_stage(int stage) {
+    if (stage < 2 && sbcopy_on[stage]) return (VkDescriptorBufferInfo){sbcopy_span.buf, sbcopy_span.off, sbcopy_size};
     VkDescriptorBufferInfo r = gmem_info();
     if (gwin_state == 1 && gwin_buf[stage]) return (VkDescriptorBufferInfo){gwin_buf[stage], 0, gwin_size[stage]};
     if (gslide == 1 && gwin_buf[stage] && gmem_buf) return (VkDescriptorBufferInfo){gmem_buf, gwin_base[stage], gwin_size[stage]};
@@ -9906,7 +9933,7 @@ static bool pt_init(void) {
     pt_state = n >= 0 && pg == VC_PAGE;
     if (!pt_state) { LOG("[vk] no page write tracking (%d, page %llu)\n", n, (unsigned long long)pg); return false; }
     vc_page_gen = calloc(HEAP_MAX / VC_PAGE, sizeof *vc_page_gen);
-    vc_page_gpu = calloc(HEAP_MAX / VC_PAGE, 1);
+    if (!vc_page_gpu) vc_page_gpu = calloc(HEAP_MAX / VC_PAGE, 1);
     vc_page_gen[0] = ++vc_gen;  // (the probe took page 0's tracking)
     return true;
 }
@@ -9935,7 +9962,8 @@ int vk_pages_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now
 
 // Heap pages [lo, hi) (offsets) written by the GPU: never cached from now on.
 static void vc_mark_gpu(uint64_t lo, uint64_t hi) {
-    if (!pt_init()) return;
+    if (!vc_page_gpu) vc_page_gpu = calloc(HEAP_MAX / VC_PAGE, 1);  // (also without write tracking: sbcopy_select)
+    pt_init();
     for (uint64_t p = lo / VC_PAGE; p < (hi + VC_PAGE - 1) / VC_PAGE && p < HEAP_MAX / VC_PAGE; p++) vc_page_gpu[p] = 1;
     vc_epoch++;
 }
@@ -10317,6 +10345,42 @@ static float hud_filter_strength(void) {
 }
 static float g_hud_draw_filter;  // (draw_) this draw's: > 0 for a layout's draw at High
 
+// A draw's storage buffers that the CPU writes - the game's text: a small table with each character's place and colours
+// (nn::font) - are copied as its constants are. Read in place, the GPU has to get to them before the game writes them
+// again, two frames later, and with early fences (nvn/objects.c nvnSyncWait) nothing holds the game back: an integrated
+// GPU still busy with a stage's heavy first frames read the new contents. The coin counter's symbol, drawn just once
+// there into a texture of its own, stayed missing for the whole stage (780M, game 1.0.0, 3 starts of 4).
+// In place as before: large ones (SBCOPY_MAX together), and what the GPU writes itself - the CPU's view of it is old.
+// ODYSSEY_VK_SBUF_COPY=0: all in place.
+#define SBCOPY_MAX (64u << 10)
+uint64_t prof_sbcopy[3];  // (stats) draws copied, bytes, draws left in place
+static void sbcopy_select(int stage, const ShaderInfo *si) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("ODYSSEY_VK_SBUF_COPY"); on = !e || !*e || atoi(e) != 0; }
+    sbcopy_on[stage] = false;
+    if (!on || si->uses_gmem_store) return;
+    uint32_t total = 0, table = 0x110 + 0x100 * (stage == 1 ? 4 : 0);
+    for (int i = 0; i < 16; i++) {
+        sbcopy_at[i] = ~0u;
+        uint64_t a = st.sbuf[stage][i].addr, sz = st.sbuf[stage][i].size;
+        if (!a || !sz || (!(si->cbuf_dynamic & 1) && table + 16 * i >= si->cbuf_size[0])) continue;  // (not read by it)
+        if (a < HEAP_BASE || a - HEAP_BASE >= HEAP_MAX || sz > SBCOPY_MAX || total + sz > SBCOPY_MAX) { prof_sbcopy[2]++; return; }
+        if (vc_page_gpu)
+            for (uint64_t pg = (a - HEAP_BASE) / VC_PAGE; pg <= (a - HEAP_BASE + sz - 1) / VC_PAGE && pg < HEAP_MAX / VC_PAGE; pg++)
+                if (vc_page_gpu[pg]) { prof_sbcopy[2]++; return; }
+        total += (uint32_t)(a & 255);  // (its place within 256 bytes kept: the shader may rely on it)
+        sbcopy_at[i] = total;
+        total = (total + (uint32_t)sz + 255) & ~255u;
+    }
+    if (!total) return;
+    sbcopy_span = vk_transient(total, 256);
+    sbcopy_size = total;
+    for (int i = 0; i < 16; i++)
+        if (sbcopy_at[i] != ~0u) memcpy((uint8_t *)sbcopy_span.ptr + sbcopy_at[i], (const void *)(uintptr_t)st.sbuf[stage][i].addr, st.sbuf[stage][i].size);
+    sbcopy_on[stage] = true;
+    prof_sbcopy[0]++; prof_sbcopy[1] += total;
+}
+
 static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
                                  const float tint[8], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
                                  const VkImageView *storage_views) {
@@ -10326,7 +10390,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
     VkDescriptorImageInfo ii[MAX_BIND];
     int n = 0;
     int sg = stage == 1 ? 1 : 0;
-    if (si->uses_gmem) { gmem_ready(); if (gwin_state == 1 || gslide_on()) gwin_select(stage); }  // (before cbuf 0: its addresses)
+    if (si->uses_gmem) { gmem_ready(); if (gwin_state == 1 || gslide_on()) gwin_select(stage); if (stage < 2) sbcopy_select(stage, si); }  // (before cbuf 0: its addresses)
     for (int i = 0; i < p->nbinds; i++) {
         VkBindingInfo *b = &p->binds[i];
         if (b->set != set) continue;

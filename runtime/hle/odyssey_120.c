@@ -309,14 +309,26 @@ static void subjective_start(Cpu *c) {
 // model sank and shrank. While the pause menu is up (its state's appear .. kill, virtual: hookable) the view is not
 // widened (odyssey_wide_camera asks odyssey_pause_menu_open): the menu looks as with Cropped sides, where the model is
 // in its place.
-static GuestFn original_pause_appear, original_pause_kill;
-static _Atomic bool pause_menu_open;
-bool odyssey_pause_menu_open(void) { return atomic_load(&pause_menu_open); }
-static void pause_appear(Cpu *c) { atomic_store(&pause_menu_open, true); original_pause_appear(c); }
-static void pause_kill(Cpu *c) { atomic_store(&pause_menu_open, false); original_pause_kill(c); }
-// (odyssey_warp.c, a new scene's init) A save loaded from the pause menu's Options takes the scene down with the menu
-// still up, without its kill: the new scene counted as paused, its sides cut, until the next pause and resume (#289)
-void odyssey_pause_menu_forget(void) { atomic_store(&pause_menu_open, false); }
+//
+// Up means its state is being updated, not just "appeared and not killed": a save loaded from the menu's Options takes
+// the whole scene down with the menu still up, without its kill, and the next scene counted as paused - its sides cut,
+// through all of a new game's opening (#289).
+static GuestFn original_pause_appear, original_pause_kill, original_state_update;
+static _Atomic uint64_t pause_menu_state, pause_menu_seen_ns;  // (the open menu's state, and its last update)
+bool odyssey_pause_menu_open(void) {
+    return atomic_load(&pause_menu_state) && plat_now_ns() - atomic_load(&pause_menu_seen_ns) < 250000000ull;
+}
+static void pause_appear(Cpu *c) {
+    atomic_store(&pause_menu_seen_ns, plat_now_ns());
+    atomic_store(&pause_menu_state, c->x[0]);
+    original_pause_appear(c);
+}
+static void pause_kill(Cpu *c) { atomic_store(&pause_menu_state, 0); original_pause_kill(c); }
+static void state_update(Cpu *c) {  // al::NerveStateBase::update: every state's
+    if (c->x[0] == atomic_load_explicit(&pause_menu_state, memory_order_relaxed)) atomic_store(&pause_menu_seen_ns, plat_now_ns());
+    original_state_update(c);
+}
+void odyssey_pause_menu_forget(void) { atomic_store(&pause_menu_state, 0); }  // (odyssey_warp.c: a new scene's init)
 
 static GuestFn original_follow_update;
 static uint32_t follow_speed_off, follow_angle_off, follow_vholder_off;  // (1.0.0: 0x1e4 / 0x1b8 / 0x150; 1.4.1: +8)
@@ -417,6 +429,8 @@ static void layout_draw(Cpu *c) {
         const char *name = *(const char **)(uintptr_t)(c->x[0] + 0x30);
         if (name && (uintptr_t)name > 0x7000000000ull && !strncmp(name, "ControllerGuideSnapShot", 23)) return;
     }
+    extern void odyssey_wide_layout(uint64_t di);
+    if (c->x[1]) odyssey_wide_layout(c->x[1]);
     static _Thread_local int depth;
     uint64_t ncb = c->x[2] ? *(uint64_t *)(uintptr_t)(c->x[2] + 0xb8) : 0;
     static int lg = -1;
@@ -1160,7 +1174,10 @@ void odyssey_native_120_boot(void) {
     }
     {   // the pause menu open (pause_appear / pause_kill): its view not widened
         uint64_t pa = main->base + (v141 ? 0x495830 : 0x4ea240), pk = main->base + (v141 ? 0x4958b0 : 0x4ea2a8);
-        if ((original_pause_appear = dispatch_lookup(pa)) && (original_pause_kill = dispatch_lookup(pk))) {
+        uint64_t su = main->base + (v141 ? 0x6c7810 : 0x9597d4);
+        if ((original_state_update = dispatch_lookup(su)) && (original_pause_appear = dispatch_lookup(pa)) &&
+            (original_pause_kill = dispatch_lookup(pk))) {
+            hle_override(su, state_update, "Odyssey pause menu: still up");
             hle_override(pa, pause_appear, "Odyssey pause menu: open");
             hle_override(pk, pause_kill, "Odyssey pause menu: closed");
         }

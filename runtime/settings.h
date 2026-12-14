@@ -164,6 +164,7 @@ typedef struct {
     int mouse_sensitivity_y; // independent vertical speed; old mouse_sensitivity files initialize both axes
     bool mouse_invert_x;
     bool mouse_invert_y; // moving the mouse up turns the camera down
+    int snapshot_camera; // percent, 10..200: how fast the stick and the mouse turn Snapshot Mode's camera, on top of their own speeds (#124)
     int stick_camera_x, stick_camera_y; // percent, 25..400; the camera only, never Mario's movement or menus
     bool stick_camera_invert_x, stick_camera_invert_y;
     int sherm_aim_x, sherm_aim_y; // percent, 25..400: Sherm's aim speed per axis (#165), 100 = the game's own

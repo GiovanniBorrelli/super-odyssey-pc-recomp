@@ -212,6 +212,45 @@ static void stage_scene_init(Cpu *c) {
 // (input.c ODYSSEY_INPUT_RECORD / _REPLAY) - the same at any frame rate and however long the loads took
 static _Atomic uint64_t g_stage_ticks;
 uint64_t odyssey_stage_ticks(void) { return atomic_load(&g_stage_ticks); }
+// The game's own FXAA (agl::pfx::FilterAA, its al::ViewRenderer::drawView pass): on in Snapshot Mode. With an
+// anti-aliasing of ours, DLSS, FSR 3 / 4 or XeSS it softened the picture first, for them to work on what was left: blurred
+// edges under SMAA (#124), jagged ones under DLSS (#243). GraphicsQualityController::update sets its switch (+0x560)
+// anew each frame, its strength (+0x798) nobody does, and at 0 the pass is left out. Way there, as alGraphicsFunction::
+// forceGraphicsQualityModeSnapShot takes it: scene +0x90, +0x38, the controller (+0xc0; 1.4.1 +0xc8), its system info
+// (+0x20), the filter (+0x2f8; 1.4.1 +0x308). With neither, the game's stays, as on the Switch. ODYSSEY_GAME_FXAA=1 / 0:
+// kept / left out always.
+static _Atomic uint64_t g_snapshot_seen;  // (when Snapshot Mode last had the scene: the quality controller's forced mode, +0xa4, is 3)
+bool odyssey_snapshot_mode(void) {
+    uint64_t t = atomic_load(&g_snapshot_seen);
+    return t && plat_now_ns() - t < 250000000ull;
+}
+static void game_fxaa(uint64_t scene) {
+    static int force = -2;
+    if (force == -2) { const char *e = getenv("ODYSSEY_GAME_FXAA"); force = e ? atoi(e) != 0 : -1; }
+    bool v141 = loader_main_is_v141();
+    const int way[5] = {0x90, 0x38, v141 ? 0xc8 : 0xc0, 0x20, v141 ? 0x308 : 0x2f8};
+    uint64_t p = scene;
+    for (int i = 0; i < 5; i++) {
+        p = *(uint64_t *)(uintptr_t)(p + way[i]);
+        if (p < GUEST_LO || p >= GUEST_HI || (p & 7)) return;
+        if (i == 2 && *(uint32_t *)(uintptr_t)(p + 0xa4) == 3) atomic_store(&g_snapshot_seen, plat_now_ns());
+    }
+    float *strength = (float *)(uintptr_t)(p + 0x798);
+    static uint64_t filter;
+    static float own;
+    if (filter != p) {
+        if (!(*strength > 0 && *strength <= 1)) return;  // (not what is expected there: left alone)
+        filter = p, own = *strength;
+    }
+    extern bool vk_temporal_enabled(void);
+    bool keep = force >= 0 ? force : g_settings.antialias == AA_OFF && !vk_temporal_enabled();
+    if (*strength != (keep ? own : 0)) *strength = keep ? own : 0;
+    static int lg = -1, was = -1;
+    if (lg < 0) lg = getenv("ODYSSEY_LOG_FXAA") != NULL;
+    int on = *(uint8_t *)(uintptr_t)(p + 0x560);
+    if (lg && on != was) was = on, LOG("[fxaa] the game's filter %s, strength %g\n", on ? "on" : "off", *strength);
+}
+
 static void stage_scene_control(Cpu *c) {
     atomic_fetch_add(&g_stage_ticks, 1);
     uint64_t now = renderer_present_count() + 1;
@@ -241,6 +280,17 @@ static void stage_scene_control(Cpu *c) {
         }
     }
     g_last_control = now;
+    if (now - g_scene_start > 60) {
+        extern void odyssey_coop_scene(Cpu *c, uint64_t scene, uint64_t holder);
+        odyssey_coop_scene(c, c->x[0], *(uint64_t *)(uintptr_t)(c->x[0] + STAGE_SCENE_HOLDER));
+        game_fxaa(c->x[0]);
+    }
+    {
+        extern void odyssey_hints_frame(Cpu *c, uint64_t holder, bool fresh);  // runtime/hle/odyssey_hints.c
+        static uint64_t seen;
+        odyssey_hints_frame(c, *(uint64_t *)(uintptr_t)(c->x[0] + STAGE_SCENE_HOLDER), seen != g_scene_start);
+        seen = g_scene_start;
+    }
     if (g_complete_at && now >= g_complete_at && now - g_scene_start > 60) {  // (a scene well under way)
         g_complete_at = 0;
         complete_save(c, c->x[0]);

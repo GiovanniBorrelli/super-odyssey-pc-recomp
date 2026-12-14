@@ -510,3 +510,14 @@ Dark mode ||| Modo oscuro
 Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options stays light, like the game's pages. Changes at once. ||| Muestra este menú y la página de inicio en colores oscuros. La página PC Settings en las Opciones del juego se mantiene clara, como las del juego. Cambia al instante.
 Dark colours for this menu and the start page. ||| Colores oscuros para este menú y la página de inicio.
 Off (the default). On if the light page is too bright for you. ||| Desactivado (predeterminado). Actívalo si la página clara te resulta muy brillante.
+Extended memory ||| Memoria ampliada
+For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the Switch. Applies at the next start. ||| Para paquetes de texturas HD. Activado: el juego recibe hasta 8 GB de memoria en lugar de los 3.25 GB de la Switch (6 GB en una PC con menos de 12 GB de RAM), y sus modelos y texturas reciben la mayor parte, con o sin el parche de memoria del paquete. Sin esto, un paquete grande detiene el juego con un error de memoria. Desactivado (predeterminado): como en la Switch. Se aplica en el próximo inicio.
+Lets the game use up to 8 GB of memory instead of the Switch's 3.25 GB (applies at the next start). ||| Permite que el juego use hasta 8 GB de memoria en lugar de los 3.25 GB de la Switch (se aplica en el próximo inicio).
+Snapshot Mode camera speed ||| Velocidad de la cámara en Modo Foto
+How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once. ||| Qué tan rápido giran la cámara el stick derecho y el mouse en Modo Foto, además de sus propias velocidades: la sensibilidad de cámara del juego no cuenta ahí. Bájala para encuadrar una foto. Cambia al instante.
+How fast the camera turns while you take a picture. ||| Qué tan rápido gira la cámara mientras tomas una foto.
+100% (the default). 30-50% to line up pictures. ||| 100% (predeterminado). 30-50% para encuadrar fotos.
+Delete, or None next to the binding, leaves it without a button or key. ||| Supr, o Ninguno junto a la asignación, la deja sin botón ni tecla.
+Off (the default). On with an HD texture pack. ||| Desactivado (predeterminado). Actívalo con un paquete de texturas HD.
+Buttons and keys ||| Botones y teclas
+Press it now... ||| Presiona ahora...

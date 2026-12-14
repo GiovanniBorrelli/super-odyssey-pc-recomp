@@ -277,7 +277,7 @@ connected ||| 已连接
 No controller connected  (%s button names shown) ||| 未连接控制器（显示 %s 按键名）
 Cappy controller ||| Cappy 控制器
 Not assigned ||| 未分配
-Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's head, his jump button makes Mario jump; his throw button sends him flying. Cappy has no motion controls yet. The choice lasts for this session. ||| 在游戏的标题菜单或暂停菜单中选择“双人游玩”：第二个控制器会自动归 Cappy 使用；如果 Mario 用键盘操作，唯一的控制器也会归 Cappy。也可以在这里选择 Cappy 的控制器。Cappy 在 Mario 头上时，他的跳跃键会让 Mario 跳跃；投掷键会让 Cappy 飞出去。Cappy 暂不支持体感操作。此选择仅在本次运行中有效。
+Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's head, his jump button makes Mario jump; his throw button sends him flying. Shaking his controller works as Mario's does. The choice lasts for this session. ||| 在游戏的标题菜单或暂停菜单中选择“双人游玩”：第二个控制器会自动归 Cappy 使用；如果 Mario 用键盘操作，唯一的控制器也会归 Cappy。也可以在这里选择 Cappy 的控制器。Cappy 在 Mario 头上时，他的跳跃键会让 Mario 跳跃；投掷键会让 Cappy 飞出去。摇晃 Cappy 的控制器与摇晃 Mario 的效果相同。此选择仅在本次运行中有效。
 Select a binding, then press the new button, key, mouse button or wheel. Esc (or 5 seconds) cancels. A button that's already in use swaps with the old one. ||| 选择一个绑定，然后按下新的按键、键位、鼠标按键或滚轮。Esc（或等待 5 秒）取消。已被占用的按键会与原绑定互换。
 Controller bindings reset to the defaults. ||| 控制器绑定已重置为默认值。
 Keyboard bindings reset to the defaults. ||| 键盘绑定已重置为默认值。
@@ -585,3 +585,14 @@ Dark mode ||| 深色模式
 Shows this menu and the start page in dark colours. The PC Settings page in the game's own Options stays light, like the game's pages. Changes at once. ||| 以深色显示此菜单和开始页面。游戏自带选项中的“PC Settings”页面保持浅色，与游戏页面一致。立即生效。
 Dark colours for this menu and the start page. ||| 此菜单和开始页面使用深色。
 Off (the default). On if the light page is too bright for you. ||| 关（默认）。如果觉得浅色页面太亮，请打开。
+Extended memory ||| 扩展内存
+For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the Switch. Applies at the next start. ||| 用于高清材质包。开：游戏最多可使用 8 GB 内存，而不是 Switch 的 3.25 GB（内存少于 12 GB 的电脑为 6 GB），其中大部分分给模型和材质，无论材质包是否带有自己的内存补丁。不开启时，较大的材质包会使游戏因内存错误而停止。关（默认）：与 Switch 相同。下次启动时生效。
+Lets the game use up to 8 GB of memory instead of the Switch's 3.25 GB (applies at the next start). ||| 让游戏最多使用 8 GB 内存，而不是 Switch 的 3.25 GB（下次启动时生效）。
+Snapshot Mode camera speed ||| 拍照模式镜头速度
+How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once. ||| 拍照模式中右摇杆和鼠标转动镜头的速度，在它们各自的速度之上计算：游戏的镜头灵敏度在该模式中不起作用。调低可更方便地构图。立即生效。
+How fast the camera turns while you take a picture. ||| 拍照时镜头转动的速度。
+100% (the default). 30-50% to line up pictures. ||| 100%（默认）。构图时用 30-50%。
+Delete, or None next to the binding, leaves it without a button or key. ||| 按 Delete 或点击绑定旁边的“无”，即可不设置按键。
+Off (the default). On with an HD texture pack. ||| 关（默认）。使用高清材质包时打开。
+Buttons and keys ||| 按键与键位
+Press it now... ||| 请按下……

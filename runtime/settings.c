@@ -107,6 +107,7 @@ Settings g_settings = {
     .grade_bloom = 50,
     .mouse_sensitivity = 100,
     .mouse_sensitivity_y = 100,
+    .snapshot_camera = 100,
     .stick_camera_x = 100, .stick_camera_y = 100,
     .sherm_aim_x = 100, .sherm_aim_y = 100,
     .aniso = ANISO_GAME,  // (the game's own level, as on the Switch - owner 2026-11-16: the defaults look as the original)
@@ -731,6 +732,8 @@ void settings_load(void) {
         }
         else if (!strcmp(key, "mouse_invert_x")) g_settings.mouse_invert_x = atoi(val) != 0;
         else if (!strcmp(key, "mouse_invert_y")) g_settings.mouse_invert_y = atoi(val) != 0;
+        else if (!strcmp(key, "snapshot_camera"))
+            g_settings.snapshot_camera = atoi(val) < 10 ? 10 : atoi(val) > 200 ? 200 : atoi(val);
         else if (!strcmp(key, "stick_camera_x"))
             g_settings.stick_camera_x = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
         else if (!strcmp(key, "stick_camera_y"))
@@ -919,6 +922,7 @@ void settings_save(void) {
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
     fprintf(f, "mouse_invert_x = %d\n", g_settings.mouse_invert_x);
     fprintf(f, "mouse_invert_y = %d\n", g_settings.mouse_invert_y);
+    fprintf(f, "snapshot_camera = %d\n", g_settings.snapshot_camera);
     fprintf(f, "stick_camera_x = %d\n", g_settings.stick_camera_x);
     fprintf(f, "stick_camera_y = %d\n", g_settings.stick_camera_y);
     fprintf(f, "stick_camera_invert_x = %d\n", g_settings.stick_camera_invert_x);
@@ -1040,7 +1044,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(shake_homing); KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);
     memcpy(g_settings.dsu_host, keep.dsu_host, sizeof keep.dsu_host);
     KEEP(motion_shake_threshold); KEEP(mouse_camera); KEEP(mouse_menus); KEEP(mouse_sensitivity);
-    KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y); KEEP(stick_camera_x); KEEP(stick_camera_y);
+    KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y); KEEP(snapshot_camera); KEEP(stick_camera_x); KEEP(stick_camera_y);
     KEEP(sherm_aim_x); KEEP(sherm_aim_y);
     KEEP(stick_camera_invert_x); KEEP(stick_camera_invert_y); KEEP(prompts); KEEP(language); KEEP(menu_language);
     KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(reduce_motion); KEEP(menu_dark); KEEP(menu_guide_button); KEEP(check_updates); KEEP(discord_presence);

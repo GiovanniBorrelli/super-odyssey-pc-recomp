@@ -1313,6 +1313,10 @@ static void apply_hdr_metadata(bool force) {
         .maxContentLightLevel = (float)peak,
         .maxFrameAverageLightLevel = (float)white,
     };
+#ifdef _WIN32
+    // (frame generation's swapchain is AMD's wrapper, not a driver's handle: the driver read it as one and crashed, #297)
+    if (vk_fg_active()) { vk_fg_set_hdr_metadata(g_vk.swapchain, &meta); return; }
+#endif
     g_fn_set_hdr_metadata(g_vk.dev, 1, &g_vk.swapchain, &meta);
 }
 int vk_hdr_state(void) { return g_vk.sc_hdr ? 2 : g_hdr10_offered ? 1 : 0; }

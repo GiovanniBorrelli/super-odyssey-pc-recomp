@@ -24,6 +24,7 @@ extern "C" const char *dualsense_haptics_status(void); // (hle/dualsense_haptics
 #include "imgui.h"
 #include "option_rows.h"
 #include "option_notes.h"
+#include "game_page.h"
 #include "performance.h"
 #include "steam_shortcut.h"
 #include "imgui_internal.h"  // (NavCursorVisible)
@@ -59,6 +60,7 @@ extern "C" {
 #include "setup.h"
 void input_reset(void);
 void controls_bindings_draw(float scale);  // controls_ui.mm
+void controls_feed(void);  // controls_ui.mm: both tables as rows, for the game's own page
 #include "../input_bind.h"
 #include "../paths.h"
 }
@@ -118,7 +120,7 @@ struct QEvent {
 };
 static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
 static std::vector<QEvent> q_events;
-static float g_pixel_density = 1;
+float g_pixel_density = 1;
 
 static void push(const QEvent &e) {
     pthread_mutex_lock(&q_lock);
@@ -285,6 +287,8 @@ extern "C" void menu_test_open(void) {
 static std::atomic<bool> g_game_look{false}, g_native_page{false};
 // Exit Game in the game's title / pause menu (hle/odyssey_exit_row.c): only the "Quit game?" question, over the game
 static std::atomic<bool> g_quit_only{false};
+static int native_cat_tab(int cat);
+enum { CAT_SYSTEM = 7 };  // (k_native_cats)
 static std::atomic<int> g_native_cat{-1};  // (native_page: the category open, -1 the list)
 
 enum { SOUND_CURSOR = 1, SOUND_DECIDE = 2, SOUND_CANCEL = 4 };
@@ -394,6 +398,7 @@ static int g_kbd_max = 8;
 // this version has nothing to show for)
 static std::atomic<int> g_note{0};  // 1 shown, 2 closed
 static char g_note_title[128], g_note_text[800];
+static bool page_waiting() { return game_page_up() && bind_capture_active(NULL, NULL, NULL); }  // (a binding, on the game's page)
 static bool capturing() { return g_open.load() || g_kbd.load() == 1 || g_note.load() == 1 || g_setup.load(); }
 extern "C" bool input_pointer_visible(void);  // (runtime/hle/input.c: the game's menus, the pointer free)
 // Draw the settings pointer in the overlay so it also appears in fullscreen.
@@ -430,9 +435,9 @@ static void sync_mouse_cursor(bool ui_active) {
 // (frame interpolation's presenter, runtime/nvn/vulkan/device.c, draws the overlay without the render lock) nothing open
 // that takes input or runs the menu's actions, and the overlay drawn once (ImGui uploads its fonts on the first frame)
 static std::atomic<bool> g_drawn;
-extern "C" bool menu_overlay_lockfree(void) { return !capturing() && (!menu_stats_visible() || g_drawn.load()); }
+extern "C" bool menu_overlay_lockfree(void) { return !capturing() && !game_page_up() && (!menu_stats_visible() || g_drawn.load()); }
 // The game gets no input while this is true (runtime/hle/input.c): menu or name entry up.
-extern "C" bool menu_input_captured(void) { return capturing(); }
+extern "C" bool menu_input_captured(void) { return capturing() || page_waiting(); }
 
 bool menu_handle_event(const SDL_Event *e) {
     rec_event(e);
@@ -467,6 +472,11 @@ bool menu_handle_event(const SDL_Event *e) {
     // Controls tab waiting for a new binding: it takes the press - in the menu and on the configuration page before the
     // game (g_setup: there the prompt waited for ever, it never got a key or a click - #40)
     if ((g_open.load() || g_setup.load()) && bind_capture_event(e)) return true;
+    if (page_waiting()) {  // (the same on the game's own page; what was pressed reaches the game at its next press)
+        bool took = bind_capture_event(e);
+        if (!page_waiting()) input_reset();
+        if (took) return true;
+    }
     if (e->type == SDL_EVENT_KEY_DOWN) g_last_pad = false;
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) g_last_pad = true;
     if (g_kbd.load() == 1 && e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {  // Enter confirms, Esc cancels
@@ -495,7 +505,7 @@ bool menu_handle_event(const SDL_Event *e) {
             if (typing || g_quit_prompt.load()) return true;
             if (g_open.load() && g_native_page.load() && e->key.scancode != SDL_SCANCODE_ESCAPE) {  // (the game's page: all)
                 extern int g_tab_request_ext;
-                if (int c = g_native_cat.load(); c >= 0) g_tab_request_ext = c == 4 ? 8 : c == 5 ? 2 : c == 6 ? 9 : c == 1 ? 3 : c == 2 ? 4 : c == 3 ? 1 : 0;
+                if (int c = g_native_cat.load(); c >= 0) g_tab_request_ext = native_cat_tab(c);
                 g_native_page = false;
                 menu_tabs_focus(false);
             } else set_open(!g_open.load());
@@ -603,6 +613,8 @@ bool menu_handle_event(const SDL_Event *e) {
 void menu_request_window_apply(void) { g_want_window_apply.store(true); }
 static std::atomic<bool> g_want_open{false};
 void menu_request_open(void) { g_want_open.store(true); }
+static std::atomic<int> g_native_single{-1};  // (native_page: opened on this category alone, from the game's own list)
+extern "C" void menu_request_open_cat(int cat) { g_native_single = cat, g_want_open.store(true); }
 static std::atomic<bool> g_want_quit{false};
 void menu_request_quit(void) { g_want_quit.store(true); }
 
@@ -1083,6 +1095,7 @@ extern "C" void vk_tex_memory(uint64_t out[3]);  // (textures.c: the game's text
 // PC's, live (the performance overlay's numbers), green, red near the limit - past it the game
 // stutters or stops ("out of memory"). Drawn, not a row: the cursor passes over it.
 static void memory_bars(float scale) {
+    if (feed_on()) return;
     VulkanOverlayStats s = vk_overlay_stats();
     if (!s.vram_budget_mib && !s.ram_total_mib) return;
     if (g_native_page.load()) return;  // (not on the game's page: rows only)
@@ -1406,6 +1419,9 @@ static void tab_display(void) {
     opt_toggle("Clean Snapshot Mode", &g_settings.snapshot_clean, false,
                "Hides Snapshot Mode's white frame and its button guide, for screenshots without any HUD. Its controls "
                "(filters, zoom, tilt) still work. Changes at once.");
+    opt_int_slider("Snapshot Mode camera speed", &g_settings.snapshot_camera, 10, 200, 5, 100, "%d%%",
+                   "How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: "
+                   "the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once.");
     {
         static const char *modes[] = {"Docked (TV)", "Handheld"};
         if (!g_setup.load() && (g_settings.console_mode == CONSOLE_HANDHELD) != settings_handheld()) opt_next_restart();
@@ -1937,7 +1953,7 @@ static void tab_graphics(void) {
 
 // Helper for the Performance tab's Quick Presets strip
 static void draw_preset_strip(float scale) {
-    if (opt_filter_active()) return;
+    if (opt_filter_active() || feed_on()) return;
     opt_section("Quick presets");
     struct Preset { const char *name; const char *toast; };
     static const Preset presets[] = {
@@ -2524,19 +2540,19 @@ static void tab_mods(float scale) {
                      codemod_state()->mod->name);
         }
         bool on = usable && m->on;
-        ImGui::PushID(i);  // (two mods may have the same name)
+        if (!feed_on()) ImGui::PushID(i);  // (two mods may have the same name)
         if (!usable) opt_disable_next();
         if (opt_toggle(m->name, &on, true, d)) mods_set_on(i, on);
-        ImGui::PopID();
+        if (!feed_on()) ImGui::PopID();
     }
 #ifndef __APPLE__  // (macOS: its renderer keeps the game's memory to the Switch's size - platform/macos.c)
     // #279: HD texture packs' code patches give the game's heap ~6 GB (runtime/rt.h HEAP_MAX, kernel.c)
     opt_section("Texture packs");
     opt_toggle("Extended memory", &g_settings.extended_memory, false,
-               "For HD texture packs made for the emulators' 8 GB memory option: their code patch gives the game more "
-               "memory than the Switch has, and without this the game stops with a memory error when it starts. On: the "
-               "game may use up to 8 GB of memory instead of 3.25 GB - a pack that uses it needs that much free RAM "
-               "on this PC. Off (the default): the Switch's 3.25 GB, as before. Applies at the next start.");
+               "For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC "
+               "with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own "
+               "memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the "
+               "Switch. Applies at the next start.");
 #endif
     online_section();
     opt_section("Folder");
@@ -2602,7 +2618,10 @@ static void tab_system(float scale) {
     opt_begin("##system", scale);
     if (!g_setup.load()) {
         opt_section("Session");
-        if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) g_quit_prompt = true;
+        if (opt_action("Quit to Desktop", "", "Closes " RT_APP_NAME " after confirmation.")) {
+            if (feed_on()) menu_request_quit();
+            else g_quit_prompt = true;
+        }
     }
 
     opt_section("Language");
@@ -2708,8 +2727,10 @@ static void tab_system(float scale) {
     if (opt_action("Restore defaults", g_restore_note[0] ? "Done" : "",
                    g_restore_note[0] ? g_restore_note :
                    "Every setting goes back to the default: the game looks and runs as on the Switch, fullscreen at your "
-                   "display's resolution. Kept: your controls, languages, graphics card and volume. Asks first."))
+                   "display's resolution. Kept: your controls, languages, graphics card and volume. Asks first.")) {
         g_restore_prompt = true;
+        if (feed_on()) menu_request_open_cat(CAT_SYSTEM);  // (its question: over the game, on this page of the menu's)
+    }
 #ifndef __APPLE__
     if (g_restore_note[0] && g_restore_ok &&
         opt_action("Restart now", "", "Starts the game again so every restored setting applies (some only take effect at a "
@@ -2854,6 +2875,7 @@ static bool ptbr_save_preference(bool installed) {
 }
 
 static void ptbr_request(void) {
+    if (feed_on()) menu_request_open_cat(CAT_SYSTEM);  // (its question: over the game, on the menu's System page)
     g_ptbr_focus = PTBR_DIALOG_NONE;
     g_ptbr_asked = true;
     g_ptbr_saved = g_ptbr_cancel = false;
@@ -2976,7 +2998,7 @@ static void ptbr_dialog(float scale) {
 
 // 2D live circular deadzone visualizer drawn beside Left/Right stick deadzone sliders
 static void draw_stick_visualizer(float scale) {
-    if (opt_filter_active()) return;
+    if (opt_filter_active() || feed_on()) return;
     float v[2][2];
     input_stick_now(0, &v[0][0], &v[0][1]);
     input_stick_now(1, &v[1][0], &v[1][1]);
@@ -3233,6 +3255,7 @@ static void tab_about(void) {
                "start. The game's own tips while playing (\"You can also shake the controller\", the Joy-Con videos) "
                "stay, as on the Switch.");
 
+    if (!feed_on()) {
     opt_section("Buttons for shake, spin throw and screenshot");
     controls_actions_draw();  // shake, spin throw, screenshot: any button and any key (controls_ui.mm, hle/bindings.c)
     ImGui::PushTextWrapPos(0);
@@ -3241,10 +3264,12 @@ static void tab_about(void) {
     ImGui::PopTextWrapPos();
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
+    }  // (the game's own page: page_buttons)
     opt_section("Menu");
     opt_toggle("Home / Guide button opens menu", &g_settings.menu_guide_button, !plat_is_steam_deck(),
                "Open or close this menu with the controller's Home / Guide / Steam / PlayStation / Xbox button. "
                "Turn off on Steam Deck so pressing the Steam button only opens SteamOS (Back + Start still opens this menu).");
+    if (feed_on()) return;
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", g_settings.menu_guide_button
                                   ? tr("Open / close this menu:  F1, F8, the controller's Home / Xbox / PlayStation button, or Back + Start")
@@ -4036,10 +4061,25 @@ static void game_look_sounds(void) {
 // under them, the white footer. The rows are the menu's own (opt_native: the same code, applied and saved the same
 // way). B goes back a page; F1 opens the whole menu (on that tab).
 extern "C" int kbprompts_style(void);  // nvn/kbprompts.c: the game's prompts (0 its own, 1 keyboard, 2 Xbox, 3 PlayStation)
+static void page_buttons(float scale) {  // (apart from Controls: the game's list has room for a hundred rows)
+    if (feed_on()) { controls_feed(); return; }
+    opt_begin("##buttons", scale);
+    opt_section("Buttons for shake, spin throw and screenshot");
+    controls_actions_draw();
+    opt_section("Controls");
+    controls_bindings_draw(scale);
+    opt_end();
+}
 static const struct NativeCat { const char *name; int tab; void (*page)(float); } k_native_cats[] = {
     {"Display", 0, [](float) { tab_display(); }}, {"Graphics", 3, [](float) { tab_graphics(); }},
     {"Performance", 4, [](float) { tab_performance(); }}, {"Audio", 1, [](float) { tab_audio(); }},
-    {"Controls", 8, [](float) { tab_about(); }}, {"Mods & Online", 2, tab_mods}, {"System", 9, tab_system}};
+    {"Controls", 8, [](float) { tab_about(); }}, {"Buttons and keys", 8, page_buttons}, {"Mods & Online", 2, tab_mods},
+    {"System", 9, tab_system}};
+static int native_cat_tab(int cat) { return k_native_cats[cat].tab; }
+const char *native_cat_name(int cat) { return k_native_cats[cat].name; }
+int native_cat_count(void) { return (int)(sizeof k_native_cats / sizeof *k_native_cats); }
+bool native_cat_rows(int cat) { return cat >= 0 && cat < native_cat_count(); }
+void native_cat_run(int cat) { k_native_cats[cat].page(1); }
 static void native_page(float scale) {
     ImGuiIO &io = ImGui::GetIO();
     ImGuiContext *g = ImGui::GetCurrentContext();
@@ -4052,7 +4092,12 @@ static void native_page(float scale) {
     // going in, from the left coming back; Reduce menu animations: none
     static float fade, slide, dir;
     static bool closing;
-    if (opened) g_native_cat = -1, shown = -2, came_from = -1, fade = 0, closing = false;
+    static bool single;  // (one category: back closes it)
+    if (opened) {
+        int only = g_native_single.exchange(-1);
+        single = only >= 0;
+        g_native_cat = only, shown = -2, came_from = -1, fade = 0, closing = false;
+    }
     int cat = g_native_cat.load();
     bool first = cat != shown;  // (this page's first frame: the cursor on its first row, or back on its category)
     if (first) slide = 0, dir = opened ? 0.5f : cat >= 0 ? 1.0f : -1.0f;
@@ -4189,7 +4234,7 @@ static void native_page(float scale) {
              (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
               ImGui::IsMouseClicked(ImGuiMouseButton_Right))) {  // (a right click: back, as in the game's menus)
         odyssey_options_sound(SOUND_CANCEL);
-        if (cat < 0) closing = true, g_game_look = false;  // (fades out, then closes - its sound now, not again at the close)
+        if (cat < 0 || single) closing = true, g_game_look = false;  // (fades out, then closes - its sound now, not again at the close)
         else came_from = cat, g_native_cat = -1;  // (back to the list, on that category)
     }
     if (!closing) game_look_sounds();
@@ -4207,6 +4252,20 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
 #endif
     bool open = g_open.load(), setup = g_setup.load();
     bool kbd = g_kbd.load() == 1, note = g_note.load() == 1;
+    {   // the game's own settings pages (game_page.h): their rows, worked out here
+        static bool was_up;
+        bool up = game_page_up();
+        if (up || was_up) {
+#ifdef __APPLE__
+            if (!g_inited) init(dev);
+#else
+            if (!g_inited) init();
+#endif
+            ImGui::SetCurrentContext(g_ctx);
+            game_page_feed();
+        }
+        was_up = up;
+    }
     if (!open && !kbd && !note && !setup && !menu_stats_visible()) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         return;
