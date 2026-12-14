@@ -242,8 +242,12 @@ static void game_fxaa(uint64_t scene) {
         if (!(*strength > 0 && *strength <= 1)) return;  // (not what is expected there: left alone)
         filter = p, own = *strength;
     }
+    bool upscaled = false;
+#ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     extern bool vk_temporal_enabled(void);
-    bool keep = force >= 0 ? force : g_settings.antialias == AA_OFF && !vk_temporal_enabled();
+    upscaled = vk_temporal_enabled();
+#endif
+    bool keep = force >= 0 ? force : g_settings.antialias == AA_OFF && !upscaled;
     if (*strength != (keep ? own : 0)) *strength = keep ? own : 0;
     static int lg = -1, was = -1;
     if (lg < 0) lg = getenv("ODYSSEY_LOG_FXAA") != NULL;
