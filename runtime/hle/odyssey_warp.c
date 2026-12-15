@@ -609,6 +609,7 @@ void odyssey_boot(void) {
     { extern void odyssey_font_boot(void); odyssey_font_boot(); }
     { extern void smoo_heap_boot(void); smoo_heap_boot(); }
     trace_calls_boot();
+    { extern void odyssey_demo_test_boot(void); odyssey_demo_test_boot(); }
     const char *e = getenv("ODYSSEY_WARP");
     // ("none": no warp - the Deck bench's WARP=none, which was taken as a stage named "none": the game then crashed
     // looking for noneMap.byml right after Continue, 2026-11-17)

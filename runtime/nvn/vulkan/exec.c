@@ -7821,6 +7821,67 @@ static PipeRecipe *load_pipeline_recipes(PipeRecipeHeader *h) {
     return recipes;
 }
 
+// A release's seed (unpacked to seed_path) merged into this PC's own recorded list (dst): before 1.4.7 the seed was
+// only taken by a PC with no list yet, so the pipeline states a release added to it (1.4.7: the story cutscenes - the
+// crash, Mario's flashback, the dragon's attack, which stopped for up to 2 s the first time on a Radeon 780M) never
+// reached players who had played before. The seed's recipes not already in the list are appended, and the merged file
+// gets the seed's all-zero UUID, so load_pipeline_recipes keeps only those this GPU supports (this PC's own pass that
+// test anyway); the game's next save writes it back with this GPU's UUID. Returns the recipes added, -1 on an error.
+// (On a GPU with dynamic state the game saves its list in the short form (canonicalize_pipe_key), which the seed's
+// full recipes never equal byte for byte: each preparation adds them all again - ~9,000, 6 MB - and the loading's
+// deduplication folds them back. Preparations are rare (updates, a new driver), so that is left as it is.)
+int vk_seed_merge(const char *seed_path, const char *dst) {
+    PipeRecipe *r[2] = {NULL, NULL};
+    uint32_t n[2] = {0, 0};
+    const char *path[2] = {dst, seed_path};
+    for (int i = 0; i < 2; i++) {
+        PipeRecipeHeader h;
+        FILE *f = fopen(path[i], "rb");
+        bool ok = f && fread(&h, sizeof h, 1, f) == 1 && h.version == 1 && h.size == sizeof(PipeRecipe) &&
+                  h.count <= PIPE_RECIPE_LIMIT;
+        if (ok && h.count) {
+            r[i] = malloc(h.count * sizeof(PipeRecipe));
+            ok = r[i] && fread(r[i], sizeof(PipeRecipe), h.count, f) == h.count &&
+                 hash_words(0, r[i], h.count * sizeof(PipeRecipe)) == h.checksum;
+        }
+        if (f) fclose(f);
+        if (!ok) { free(r[0]); free(r[1]); return -1; }
+        n[i] = h.count;
+    }
+    // (the union, in a hash set of each recipe's bytes: the PC's own first, then the seed's it lacks)
+    uint32_t cap = 1;
+    while (cap < 2 * (n[0] + n[1]) + 16) cap <<= 1;
+    uint32_t *set = calloc(cap, sizeof *set);  // (index + 1 into out)
+    PipeRecipe *out = malloc((n[0] + n[1] + 1) * sizeof(PipeRecipe));
+    uint32_t count = 0, added = 0;
+    for (int i = 0; set && out && i < 2; i++)
+        for (uint32_t j = 0; j < n[i] && count < PIPE_RECIPE_LIMIT; j++) {
+            uint64_t hh = hash_words(0, &r[i][j], sizeof(PipeRecipe));
+            uint32_t s = (uint32_t)(hh ^ (hh >> 32)) & (cap - 1);
+            while (set[s] && memcmp(&out[set[s] - 1], &r[i][j], sizeof(PipeRecipe))) s = (s + 1) & (cap - 1);
+            if (set[s]) continue;
+            out[count] = r[i][j];
+            set[s] = ++count;
+            added += i == 1;
+        }
+    int result = set && out ? (int)added : -1;
+    if (result > 0) {
+        PipeRecipeHeader h = {.version = 1, .size = sizeof(PipeRecipe), .count = count,
+                              .checksum = hash_words(0, out, count * sizeof(PipeRecipe))};  // (all-zero UUID: see above)
+        char tmp[1100];
+        snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+        FILE *f = fopen(tmp, "wb");
+        bool ok = f && fwrite(&h, sizeof h, 1, f) == 1 && fwrite(out, sizeof(PipeRecipe), count, f) == count;
+        if (f) ok = fclose(f) == 0 && ok;
+        if (!ok || !SDL_RenamePath(tmp, dst)) { remove(tmp); result = -1; }
+    }
+    free(set);
+    free(out);
+    free(r[0]);
+    free(r[1]);
+    return result;
+}
+
 // (setup's pipeline pass) why recorded pipelines were left out: a duplicate / full table, a state out of range, no
 // program (its shaders not among the ones compiled), the build failing - logged with the pass's summary
 static uint32_t g_warm_miss[4];

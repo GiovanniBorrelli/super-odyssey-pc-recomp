@@ -3050,7 +3050,8 @@ static bool g_prepare_skipped;  // (the player said Later: not this start)
 #ifndef PREP_ID
 #define PREP_ID "dev"
 #endif
-#define PREP_REV 3  // (3: VK_EXT_extended_dynamic_state3 / VK_EXT_vertex_input_dynamic_state pipeline libraries)
+#define PREP_REV 4  // (3: VK_EXT_extended_dynamic_state3 / VK_EXT_vertex_input_dynamic_state pipeline libraries;
+                    //  4: the story cutscenes in the pipeline seed, merged into lists players have - prep_seed)
 // (a mark written the old way for the same shader sources: {PREP_ID "." PREP_REV, its "app <version>"} - 0.4.7 was
 // released from these sources, so its players are not prepared once more; void as soon as either changes)
 static const char *const prep_same_as[][2] = {{"50739c27e9a1.1", "0.4.7"}};
@@ -3188,15 +3189,25 @@ void vk_prepare_skip_this_start(void) { g_prepare_skipped = true; LOG("[prep] sh
 // "recorded" pass's list, unless this PC has recorded its own already - before every full preparation, not only the
 // setup's first install: a game folder whose files were already set up was prepared without it (the owner's new-user
 // test, 2026-11-19: "no compatible recorded pipeline states", ~1,900 libraries built while playing, some ~120 ms).
+// A PC that has its own list gets the seed's recipes it lacks merged in (exec.c vk_seed_merge): what a release adds to
+// the seed reaches players who played before (PREP_REV makes their preparation due again).
 static void prep_seed(void) {
     char seed[1100];
     struct stat st;
     mkdir("cache", 0755);
-    if (stat("cache/graphics-pipelines.bin", &st) == 0 && st.st_size >= 64) return;
-    if (rt_resource("pipeline-seed.bin.zst", "data/pipeline-seed.bin.zst", seed, sizeof seed))
-        LOG("[prep] pipeline seed: %s\n", vk_seed_unpack(seed, "cache/graphics-pipelines.bin") ? "unpacked" : "unpacking failed");
-    else
+    if (!rt_resource("pipeline-seed.bin.zst", "data/pipeline-seed.bin.zst", seed, sizeof seed)) {
         LOG("[prep] no pipeline seed in this build\n");
+        return;
+    }
+    if (stat("cache/graphics-pipelines.bin", &st) != 0 || st.st_size < 64) {
+        LOG("[prep] pipeline seed: %s\n", vk_seed_unpack(seed, "cache/graphics-pipelines.bin") ? "unpacked" : "unpacking failed");
+        return;
+    }
+    extern int vk_seed_merge(const char *seed_path, const char *dst);
+    int added = vk_seed_unpack(seed, "cache/pipeline-seed.unpacked") ? vk_seed_merge("cache/pipeline-seed.unpacked", "cache/graphics-pipelines.bin") : -1;
+    remove("cache/pipeline-seed.unpacked");
+    if (added < 0) LOG("[prep] pipeline seed: merging into this PC's list failed (the list kept as it was)\n");
+    else LOG("[prep] pipeline seed: %d recipes this PC's list lacked merged in\n", added);
 }
 
 void vk_prepare_take_cache(void);  // (below)
