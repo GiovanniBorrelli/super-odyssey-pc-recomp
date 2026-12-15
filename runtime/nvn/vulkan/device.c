@@ -1399,13 +1399,22 @@ static bool create_swapchain(void) {
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = present_mode(), .clipped = VK_TRUE,
         .oldSwapchain = old};
 #ifdef _WIN32
-    // Windowed and Borderless: never exclusive (the desktop compositor shows it, as a window); Exclusive fullscreen: the
-    // driver may take the display. vk_frame_begin remakes the swapchain when the display mode changes between them.
-    VkSurfaceFullScreenExclusiveInfoEXT fse = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT};
+    // Windowed / Borderless with VSync Off (immediate): never exclusive. Left to itself NVIDIA's driver takes the display
+    // for a tearing swapchain whose window covers the monitor (Alt+Tab minimises, the mode switches); told not to, it
+    // still shows it as Independent Flip, tearing, ~1.7 ms present to screen (PresentMon, RTX 5080, 240 Hz). With
+    // VSync On / Fast / Adaptive it stays a window anyway (Independent Flip), and forbidding exclusive there costs a
+    // refresh of latency (composed: 7-8 ms instead of 2-3 at 60 FPS, RTX 4090, 144 Hz): the driver decides, as before.
+    // Exclusive fullscreen: as before. vk_frame_begin remakes the swapchain when the display mode changes (VSync: the menu).
+    VkSurfaceFullScreenExclusiveInfoEXT fse = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT,
+                                               .fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT};
     g_vk.sc_fse = g_settings.window_mode == EXCLUSIVE_FULLSCREEN;
-    if (g_vk.fse_ext) {
-        fse.fullScreenExclusive = g_vk.sc_fse ? VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT : VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
-        ci.pNext = &fse;
+    bool no_fse = g_vk.fse_ext && !g_vk.sc_fse && ci.presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+    if (no_fse) ci.pNext = &fse;
+    {
+        static int logged = -1;
+        if (logged != (int)no_fse) LOG("[vk] exclusive full screen: %s\n", no_fse ? "not allowed (window, VSync Off)" :
+                                       g_vk.fse_ext ? "the driver decides" : "the driver decides (no VK_EXT_full_screen_exclusive)");
+        logged = no_fse;
     }
 #endif
     for (uint32_t i = 0; i < g_vk.sc_count; i++) vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
