@@ -14,6 +14,7 @@
 // Wrapped: the PlayStage nerve's execute (virtual, called every frame while a stage plays), for its sequence.
 // Game 1.0.0 and 1.4.1. (A test script's "frame:shot:" pictures wait for the game to read the controller, which the
 // ending does not do: there ODYSSEY_WINDOW_SHOT takes them.)
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,7 +63,48 @@ static void play_stage(Cpu *c) {  // (x0: the nerve, x1: its NerveKeeper - whose
     LOG("[demo] frame %llu: %s requested\n", (unsigned long long)renderer_present_count(), g_stage);
 }
 
+// ODYSSEY_TEST_FOLLOW_CAPPY=<frame> (tests, game 1.0.0): from that frame, while Cappy runs ahead of Mario at the start
+// of a new game (OpeningStageStartCapManHero), Mario is put next to him whenever he is far - so the run, the talk and
+// Bowser scenes after it play without a player (the cutscene slowdown reports of 2026-12-15).
+static GuestFn g_cap_control;
+static uint64_t g_follow_from;
+static void cap_control(Cpu *c) {
+    extern uint64_t odyssey_test_player_actor(void);
+    uint64_t cap = c->x[0], mario = odyssey_test_player_actor(), now = renderer_present_count();
+    static uint64_t last;
+    static int hold;
+    static float to[3];
+    if (mario >= GUEST_LO && mario < GUEST_HI - 0x58 && cap >= GUEST_LO && cap < GUEST_HI - 0x58) {
+        uint64_t ck = *(uint64_t *)(uintptr_t)(cap + 0x50), mk = *(uint64_t *)(uintptr_t)(mario + 0x50);
+        if (ck >= GUEST_LO && ck < GUEST_HI - 0x14 && mk >= GUEST_LO && mk < GUEST_HI - 0x14) {
+            float *cp = (float *)(uintptr_t)(ck + 8), *mp = (float *)(uintptr_t)(mk + 8);
+            if (hold) { memcpy(mp, to, sizeof to); hold--; }
+            else if (now >= g_follow_from && now - last >= 90) {
+                last = now;
+                float dx = mp[0] - cp[0], dz = mp[2] - cp[2], d = sqrtf(dx * dx + dz * dz);
+                LOG("[follow] frame %llu cappy %.0f %.0f %.0f mario %.0f %.0f %.0f (%.0f apart)\n", (unsigned long long)now,
+                    cp[0], cp[1], cp[2], mp[0], mp[1], mp[2], d);
+                if (d > 450 && d > 1) {
+                    to[0] = cp[0] + dx / d * 300, to[1] = cp[1] + 60, to[2] = cp[2] + dz / d * 300;
+                    memcpy(mp, to, sizeof to);
+                    hold = 3;
+                }
+            }
+        }
+    }
+    g_cap_control(c);
+}
+static void follow_boot(void) {
+    const char *e = getenv("ODYSSEY_TEST_FOLLOW_CAPPY");
+    if (!e || loader_main_is_v141()) return;
+    g_follow_from = strtoull(e, NULL, 10);
+    if (!(g_cap_control = dispatch_lookup(0x70003a8b24ull))) { LOG("[follow] no OpeningStageStartCapManHero::control\n"); return; }
+    hle_override(0x70003a8b24ull, cap_control, "test: follow Cappy");
+    LOG("[follow] armed from frame %llu\n", (unsigned long long)g_follow_from);
+}
+
 void odyssey_demo_test_boot(void) {
+    follow_boot();
     const char *e = getenv("ODYSSEY_DEMO");
     if (!e || !*e) return;
     snprintf(g_stage, sizeof g_stage, "%s", e);

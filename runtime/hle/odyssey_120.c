@@ -275,6 +275,7 @@ static GuestFn original_quality_reduce;
 static GuestFn original_subjective_start;
 static uint32_t subjective_flag_off;  // (the angle: 4 bytes after)
 static _Atomic uint64_t g_player_actor;
+uint64_t odyssey_test_player_actor(void) { return atomic_load(&g_player_actor); }
 static void subjective_start(Cpu *c) {
     uint64_t self = c->x[0], actor = atomic_load(&g_player_actor);
     static uint64_t ours[8];

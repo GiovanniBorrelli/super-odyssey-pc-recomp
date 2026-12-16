@@ -145,7 +145,13 @@ On by default on every platform.
 - `tools/linux/deck/effects-route.txt`: a scripted route through Cap Kingdom full of effects.
 - Logs: `[display]` (what the screen showed), `[hitch]` (a slow frame broken down), `[shtime]` (shader builds over
   `ODYSSEY_LOG_SHADER_TIME` ms, with CPU time; held frames with the draw's target and blend), `[gate]` (core gate
-  waits), `ODYSSEY_GPUPROF_AT=<frame>` (GPU time per pass).
+  waits), `ODYSSEY_GPUPROF_AT=<frame>` (GPU time per pass). Without it, three frames in a row that wait over 60 ms
+  for the GPU profile the next frame by themselves (rows of 1 ms or more, twice a session; `ODYSSEY_GPUPROF_SLOW_MS`
+  for another threshold), and three more such frames turn off the splits after GPU writes to game memory
+  (`ODYSSEY_SPLIT_WRITES=0/1`: off / always on). Made for the Cap Kingdom Bowser flashback at 5 FPS on RTX 30 cards
+  (2026-12-15), which never ran slow here.
+- `ODYSSEY_TEST_FOLLOW_CAPPY=<frame>` (game 1.0.0): from that frame, Mario is put next to Cappy while Cappy runs ahead
+  at the start of a new game, so Cappy's talk and the Bowser flashback play from a script (A presses advance the talk).
 - Sampling profiler (Linux): `ODYSSEY_SAMPLE_AT`, `ODYSSEY_SAMPLE_THREAD_NAME=render|present|<name>`,
   `ODYSSEY_SAMPLE_STACK=1`, then `tools/linux/deck/stacks.py` (names frames in the binary and the game library).
 - `ODYSSEY_DUMP_GLSL=<folder>`: every GLSL source compiled (not from the cache) - to diff the preparation against the

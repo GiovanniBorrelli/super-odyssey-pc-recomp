@@ -2797,6 +2797,8 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         extern bool g_gpuprof_frame;
         extern void vk_gpuprof_report(void);
         if (g_gpuprof_frame) { g_gpuprof_frame = false; vk_gpuprof_report(); }
+        extern bool g_gpuprof_next;
+        if (g_gpuprof_next) { g_gpuprof_next = false; g_gpuprof_frame = true; }
         const char *e = getenv("ODYSSEY_GPUPROF_AT");
         for (const char *p = e; p && *p;) {
             long at = strtol(p, (char **)&p, 10);

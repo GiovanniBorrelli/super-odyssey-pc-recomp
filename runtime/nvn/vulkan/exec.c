@@ -630,6 +630,8 @@ void vc_flush(void);
 // ---- ODYSSEY_GPUPROF_AT=<frame>: GPU time per pass / dispatch / copy of that frame, logged as "[gpuprof]".
 // A timestamp (ALL_COMMANDS: after everything before it) at each mark; a row = the work since the previous mark.
 bool g_gpuprof_frame;
+bool g_gpuprof_next;  // (the next frame is profiled: device.c; set by the slow-GPU watch in the hitch log below)
+static bool gp_auto;  // (that frame was asked for by the watch: only its costly rows are logged)
 #define GP_MAX 8192  // (marks a frame: a stage's first frame has ~5,000 draws)
 static VkQueryPool gp_qp;
 static int gp_n;
@@ -724,11 +726,13 @@ void vk_gpuprof_report(void) {
         LOG("[gpuprof] %d marks, %.2f ms first to last (rows: the work after each mark, until the next)\n", gp_n, total);
         for (int i = 0; i + 1 < gp_n; i++) {
             double ms = (t[i + 1] - t[i]) * per;
+            if (gp_auto && ms < 1.0) continue;
             LOG("[gpuprof] %6.3f ms %5.1f%%  %s%s", ms, 100 * ms / (total > 0 ? total : 1), gp_label[i], gp_draws[i] ? "" : "\n");
             if (gp_draws[i]) LOG(", %u draws\n", gp_draws[i]);
         }
     }
     gp_n = 0;
+    gp_auto = false;
 }
 
 static int sub_passes;  // (passes begun since the last submission: arrival_submit, below)
@@ -870,9 +874,15 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra
 // page), and a screen with ~23 compute writes a frame (the map) fell to 10 FPS split after each one.
 _Atomic uint64_t g_submit_ns;
 uint64_t prof_splits, prof_splits_skipped;  // (stats)
+// Splits off (ODYSSEY_SPLIT_WRITES=0, or the slow-GPU watch below): the writes are run with the rest of the frame.
+static bool g_split_off;
+static uint64_t g_splits_made;  // (all splits so far: the slow-GPU watch)
 static void split_if_pending(void) {
     if (!g_split_pending || in_pass) return;
     g_split_pending = false;
+    static int env = -2;
+    if (env == -2) { const char *e = getenv("ODYSSEY_SPLIT_WRITES"); env = e && *e ? atoi(e) != 0 : -1; }
+    if (env == 0 || (env < 0 && g_split_off)) return;
     extern uint64_t vk_frame_counter(void);
     static uint64_t frame;
     static int n;
@@ -880,6 +890,7 @@ static void split_if_pending(void) {
     extern uint64_t prof_splits, prof_splits_skipped;
     if (n >= 8 || atomic_load(&g_submit_ns) > 1000000) { prof_splits_skipped++; return; }
     prof_splits++;
+    g_splits_made++;
     n++;
     vk_submit_extra(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
 }
@@ -2258,6 +2269,32 @@ void vk_prof_frame(uint64_t frame, uint64_t present_ns) {
         uint64_t scaled_ns = target_ns + target_ns / 2;  // 1.5x target frame budget (50 ms at 30 FPS, 25 ms at 60 FPS, 14 ms floor at 120+ FPS)
         hitch_ns = prof ? (scaled_ns > 50000000ull ? scaled_ns : 50000000ull)
                         : (scaled_ns > 14000000ull ? scaled_ns : 14000000ull);
+    }
+    {   // Slow GPU frames (2026-12-15: a story scene ran at 5 FPS on RTX 30 cards with ~200 ms of GPU work a frame, which
+        // didn't happen here): after three frames in a row whose GPU waits pass 60 ms, the next frame's GPU time per pass
+        // is logged ("[gpuprof]", the rows of 1 ms or more) - twice a session at most - so a player's log names the work.
+        // That scene was the one that splits its frames after the GPU's writes to game memory (~10 submissions a frame
+        // instead of 3: its particles' compute): if three more such frames follow while splitting, splits are turned off
+        // for the session (split_if_pending) - they only let the game go on a little earlier.
+        static int slow_run, nprof;
+        static uint64_t splits_seen[4];
+        static int64_t over_ns = -1;  // (ODYSSEY_GPUPROF_SLOW_MS=<ms>, tests: another threshold)
+        if (over_ns < 0) over_ns = getenv("ODYSSEY_GPUPROF_SLOW_MS") ? atoll(getenv("ODYSSEY_GPUPROF_SLOW_MS")) * 1000000ll : 60000000ll;
+        uint64_t wt = cum_wait - l_wait;
+        slow_run = last_t && wt > (uint64_t)over_ns ? slow_run + 1 : 0;
+        memmove(splits_seen, splits_seen + 1, sizeof splits_seen - sizeof splits_seen[0]);
+        splits_seen[3] = g_splits_made;
+        if (slow_run >= 3 && nprof >= 1 && !g_split_off && splits_seen[3] - splits_seen[0] >= 3) {
+            g_split_off = true, slow_run = 0;
+            LOG("[vk] three frames in a row waited over %lld ms for the GPU while split after its writes to game memory "
+                "(frame %llu): no more splits\n", (long long)(over_ns / 1000000), (unsigned long long)frame);
+        }
+        if (slow_run >= 3 && nprof < 2 && !g_gpuprof_frame && !g_gpuprof_next) {
+            nprof++, slow_run = 0;
+            gp_auto = g_gpuprof_next = true;
+            LOG("[gpuprof] three frames in a row waited over %lld ms for the GPU (frame %llu): timing the next frame's passes\n",
+                (long long)(over_ns / 1000000), (unsigned long long)frame);
+        }
     }
     if (last_t && now - last_t > hitch_ns) {
         extern bool odyssey_scene_warming(void);
