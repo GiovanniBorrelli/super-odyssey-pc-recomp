@@ -141,6 +141,11 @@ static void create_instance(void) {
         vkEnumerateInstanceExtensionProperties(NULL, &ne, ie);
         if (has_ext(ie, ne, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) && n_ext < SDL_arraysize(ext) - 1)
             ext[n_ext++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, g_vk.colorspace_ext = true;
+#ifdef _WIN32
+        // (VK_EXT_full_screen_exclusive needs it: Borderless must be able to tell the driver it is not exclusive)
+        if (has_ext(ie, ne, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) && n_ext < SDL_arraysize(ext) - 1)
+            ext[n_ext++] = VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, g_vk.surf_caps2 = true;
+#endif
         free(ie);
     }
     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
@@ -704,6 +709,15 @@ static void create_device(void) {
         ext[n_ext++] = VK_EXT_HDR_METADATA_EXTENSION_NAME;
         has_hdr_meta = true;
     }
+#ifdef _WIN32
+    // Borderless vs. exclusive full screen. Without this extension the Windows drivers (NVIDIA, AMD) decide on their own,
+    // and a swapchain whose window covers the whole monitor - Borderless - is switched to exclusive full screen: a
+    // display mode change, black flashes and a minimise on Alt+Tab, no overlays on top, the same as Exclusive fullscreen.
+    // With it each swapchain says which it is (create_swapchain).
+    g_vk.fse_ext = g_vk.surf_caps2 && has_ext(ep, ne, VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME) &&
+                   !getenv("ODYSSEY_NO_FSE_EXT");
+    if (g_vk.fse_ext) ext[n_ext++] = VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME;
+#endif
     free(ep);
 
     // features the backend relies on (Vulkan 1.3 core when available, or Vulkan 1.2 + optional KHR extensions)
@@ -1384,6 +1398,25 @@ static bool create_swapchain(void) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = present_mode(), .clipped = VK_TRUE,
         .oldSwapchain = old};
+#ifdef _WIN32
+    // Windowed / Borderless with VSync Off (immediate): never exclusive. Left to itself NVIDIA's driver takes the display
+    // for a tearing swapchain whose window covers the monitor (Alt+Tab minimises, the mode switches); told not to, it
+    // still shows it as Independent Flip, tearing, ~1.7 ms present to screen (PresentMon, RTX 5080, 240 Hz). With
+    // VSync On / Fast / Adaptive it stays a window anyway (Independent Flip), and forbidding exclusive there costs a
+    // refresh of latency (composed: 7-8 ms instead of 2-3 at 60 FPS, RTX 4090, 144 Hz): the driver decides, as before.
+    // Exclusive fullscreen: as before. vk_frame_begin remakes the swapchain when the display mode changes (VSync: the menu).
+    VkSurfaceFullScreenExclusiveInfoEXT fse = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT,
+                                               .fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT};
+    g_vk.sc_fse = g_settings.window_mode == EXCLUSIVE_FULLSCREEN;
+    bool no_fse = g_vk.fse_ext && !g_vk.sc_fse && ci.presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+    if (no_fse) ci.pNext = &fse;
+    {
+        static int logged = -1;
+        if (logged != (int)no_fse) LOG("[vk] exclusive full screen: %s\n", no_fse ? "not allowed (window, VSync Off)" :
+                                       g_vk.fse_ext ? "the driver decides" : "the driver decides (no VK_EXT_full_screen_exclusive)");
+        logged = no_fse;
+    }
+#endif
     for (uint32_t i = 0; i < g_vk.sc_count; i++) vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
     g_vk.sc_count = 0;
     bool fg_made = false;
@@ -1525,6 +1558,11 @@ bool vk_frame_begin(const float clear[4]) {
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     if ((wf & SDL_WINDOW_MINIMIZED) || !w || !h) { sc_occluded = true; present_unlock(); return false; }
+#ifdef _WIN32
+    // (Borderless <-> Exclusive fullscreen at the same size: no resize, but the swapchain's exclusive full screen
+    // permission - create_swapchain - must follow the display mode)
+    if (g_vk.fse_ext && g_vk.swapchain && g_vk.sc_fse != (g_settings.window_mode == EXCLUSIVE_FULLSCREEN)) g_need_recreate = true;
+#endif
     // When exclusive fullscreen loses focus, SDL can still report the old pixel dimensions while Vulkan's surface
     // is occluded (0x0 extent or VK_ERROR_OUT_OF_DATE_KHR). Back off retries to 100 ms until focus returns instead
     // of calling vkDeviceWaitIdle + recreate_swapchain + sc_acquire 120 times per second.

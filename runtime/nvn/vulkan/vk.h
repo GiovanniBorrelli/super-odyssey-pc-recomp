@@ -95,6 +95,9 @@ typedef struct {
     VkFormat ui_format;   // the SDR window format (ImGui draws in it; = sc_format unless the window is HDR)
     bool colorspace_ext;  // VK_EXT_swapchain_colorspace enabled: HDR10 windows can be asked for
     bool sc_hdr;          // the window is HDR10 (PQ, BT.2020): settings hdr and the display offers it
+    bool surf_caps2;      // (Windows) VK_KHR_get_surface_capabilities2 enabled: needed by VK_EXT_full_screen_exclusive
+    bool fse_ext;         // (Windows) VK_EXT_full_screen_exclusive enabled: the swapchain says whether it may go exclusive
+    bool sc_fse;          // the swapchain was made allowing exclusive full screen (window_mode was Exclusive fullscreen)
     VkExtent2D sc_extent;
     uint32_t sc_count;
     VkImage sc_images[8];
