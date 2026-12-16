@@ -876,6 +876,7 @@ _Atomic uint64_t g_submit_ns;
 uint64_t prof_splits, prof_splits_skipped;  // (stats)
 // Splits off (ODYSSEY_SPLIT_WRITES=0, or the slow-GPU watch below): the writes are run with the rest of the frame.
 static bool g_split_off;
+static bool g_depth_copy_auto;  // (the slow-GPU watch: depth sampled while bound is copied again, as ODYSSEY_DEPTH_FEEDBACK_COPY=1)
 static uint64_t g_splits_made;  // (all splits so far: the slow-GPU watch)
 static void split_if_pending(void) {
     if (!g_split_pending || in_pass) return;
@@ -2273,9 +2274,11 @@ void vk_prof_frame(uint64_t frame, uint64_t present_ns) {
     {   // Slow GPU frames (2026-12-15: a story scene ran at 5 FPS on RTX 30 cards with ~200 ms of GPU work a frame, which
         // didn't happen here): after three frames in a row whose GPU waits pass 60 ms, the next frame's GPU time per pass
         // is logged ("[gpuprof]", the rows of 1 ms or more) - twice a session at most - so a player's log names the work.
-        // That scene was the one that splits its frames after the GPU's writes to game memory (~10 submissions a frame
-        // instead of 3: its particles' compute): if three more such frames follow while splitting, splits are turned off
-        // for the session (split_if_pending) - they only let the game go on a little earlier.
+        // Then, three more such frames: the depth buffer a draw samples while it is bound is copied for it instead of
+        // read in place (an RTX 2060's log, 1.4.8: the flashback's heat haze and fire - 9 draws that depth-test against
+        // the buffer they sample - took 380-440 ms a frame, 0.05 ms on an RTX 4090; copied, 0.01 ms there and the same
+        // picture). Three more after that: no more submission splits after GPU writes (split_if_pending) - they only let
+        // the game go on a little earlier (that 1.4.8 log: no change).
         static int slow_run, nprof;
         static uint64_t splits_seen[4];
         static int64_t over_ns = -1;  // (ODYSSEY_GPUPROF_SLOW_MS=<ms>, tests: another threshold)
@@ -2284,7 +2287,12 @@ void vk_prof_frame(uint64_t frame, uint64_t present_ns) {
         slow_run = last_t && wt > (uint64_t)over_ns ? slow_run + 1 : 0;
         memmove(splits_seen, splits_seen + 1, sizeof splits_seen - sizeof splits_seen[0]);
         splits_seen[3] = g_splits_made;
-        if (slow_run >= 3 && nprof >= 1 && !g_split_off && splits_seen[3] - splits_seen[0] >= 3) {
+        if (slow_run >= 3 && nprof >= 1 && !g_depth_copy_auto) {
+            g_depth_copy_auto = true, slow_run = 0;
+            LOG("[vk] three frames in a row waited over %lld ms for the GPU (frame %llu): depth read while bound is copied "
+                "from now on\n", (long long)(over_ns / 1000000), (unsigned long long)frame);
+        }
+        if (slow_run >= 3 && nprof >= 1 && g_depth_copy_auto && !g_split_off && splits_seen[3] - splits_seen[0] >= 3) {
             g_split_off = true, slow_run = 0;
             LOG("[vk] three frames in a row waited over %lld ms for the GPU while split after its writes to game memory "
                 "(frame %llu): no more splits\n", (long long)(over_ns / 1000000), (unsigned long long)frame);
@@ -8945,9 +8953,16 @@ static void resolve_feedback(Prog *pr) {
             // time, each also splitting the pass). The pass ends first if it wrote depth already (with a barrier), and
             // a later draw writing depth ends it again (draw). ODYSSEY_DEPTH_FEEDBACK_COPY=1: always copy, as before.
             static int copy_depth = -1;
-            if (copy_depth < 0) { const char *e = getenv("ODYSSEY_DEPTH_FEEDBACK_COPY"); copy_depth = e && atoi(e) != 0; }
+            // NVIDIA: copied (2026-12-16: the Bowser flashback's heat haze and fire, read in place, took 380-440 ms a frame
+            // on an RTX 2060 and ran at 2-5 FPS on RTX 20, 30 and 40 laptop cards; copies cost nothing measurable on an
+            // RTX 4090 - 120 FPS either way). Elsewhere in place, and the slow-GPU watch copies if frames fall far behind.
+            if (copy_depth < 0) {
+                const char *e = getenv("ODYSSEY_DEPTH_FEEDBACK_COPY");
+                copy_depth = e && *e ? atoi(e) != 0 : g_vk.props.vendorID == 0x10DE;
+                LOG("[vk] depth sampled while bound: %s\n", copy_depth ? "copied" : "read in place");
+            }
             bool writes_ds = (st.ds[0] && st.ds[1]) || (st.ds[3] && ((st.stencil_mask[0] | st.stencil_mask[1]) & 0xFF));
-            if (!copy_depth && t == st.rt.depth && !writes_ds) {
+            if (!copy_depth && !g_depth_copy_auto && t == st.rt.depth && !writes_ds) {
                 TexBackend *src = vk_tex(t, true);
                 if (in_pass && pass_depth_written) {
                     vk_end_pass();
