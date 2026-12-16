@@ -635,8 +635,13 @@ static bool gp_auto;  // (that frame was asked for by the watch: only its costly
 #define GP_MAX 8192  // (marks a frame: a stage's first frame has ~5,000 draws)
 static VkQueryPool gp_qp;
 static int gp_n;
-static char gp_label[GP_MAX][112];
+static char gp_label[GP_MAX][160];
 static uint32_t gp_draws[GP_MAX];
+static uint64_t gp_first_fs[GP_MAX];
+static uint8_t gp_is_drill[GP_MAX];
+static uint64_t gp_drill_fs;
+static bool gp_drill_active;
+static uint32_t gp_drill_idx;
 // ODYSSEY_VK_DEVLOST_TRACE=1: the last 64 GPU operations, dumped on device loss (with ODYSSEY_SYNC_SUBMIT=1 the
 // dump ends with the command list that faulted).
 static char dl_ring[64][128];
@@ -714,6 +719,8 @@ static void gp_mark(VkCommandBuffer cb, const char *fmt, ...) {
     vsnprintf(gp_label[gp_n], sizeof gp_label[0], fmt, ap);
     va_end(ap);
     gp_draws[gp_n] = 0;
+    gp_first_fs[gp_n] = 0;
+    gp_is_drill[gp_n] = 0;
     gp_n++;
 }
 void renderer_flush(void);
@@ -723,16 +730,26 @@ void vk_gpuprof_report(void) {
     static uint64_t t[GP_MAX];
     if (vkGetQueryPoolResults(g_vk.dev, gp_qp, 0, (uint32_t)gp_n, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
         double per = g_vk.props.limits.timestampPeriod / 1e6, total = (t[gp_n - 1] - t[0]) * per;
+        double worst_ms = 0;
+        uint64_t worst_fs = 0;
         LOG("[gpuprof] %d marks, %.2f ms first to last (rows: the work after each mark, until the next)\n", gp_n, total);
         for (int i = 0; i + 1 < gp_n; i++) {
             double ms = (t[i + 1] - t[i]) * per;
-            if (gp_auto && ms < 1.0) continue;
+            if (gp_draws[i] > 1 && gp_first_fs[i] && ms > worst_ms) worst_ms = ms, worst_fs = gp_first_fs[i];
+            if (gp_auto && !gp_is_drill[i] && ms < 1.0) continue;
             LOG("[gpuprof] %6.3f ms %5.1f%%  %s%s", ms, 100 * ms / (total > 0 ? total : 1), gp_label[i], gp_draws[i] ? "" : "\n");
             if (gp_draws[i]) LOG(", %u draws\n", gp_draws[i]);
+        }
+        if (gp_auto && !gp_drill_fs && worst_ms >= 50.0 && worst_fs) {
+            gp_drill_fs = worst_fs;
+            LOG("[gpuprof] slowest multi-draw pass took %.1f ms (first fs %016llx): next profile will time each draw in it\n",
+                worst_ms, (unsigned long long)worst_fs);
         }
     }
     gp_n = 0;
     gp_auto = false;
+    gp_drill_active = false;
+    gp_drill_idx = 0;
 }
 
 static int sub_passes;  // (passes begun since the last submission: arrival_submit, below)
@@ -12159,11 +12176,39 @@ have_pipe:
     }
     cum_draws++;
     if (g_gpuprof_frame && gp_n) {
-        if (!gp_draws[gp_n - 1]) {  // first draw of the row: its fragment shader hash
-            size_t l = strlen(gp_label[gp_n - 1]);
-            snprintf(gp_label[gp_n - 1] + l, sizeof gp_label[0] - l, ", first fs %016llx", (unsigned long long)g_cur_fs_hash);
+        static int drill_env_init;
+        if (!drill_env_init) {
+            drill_env_init = 1;
+            const char *e = getenv("ODYSSEY_GPUPROF_DRILL_FS");
+            if (e && *e) gp_drill_fs = strtoull(e, NULL, 16);
         }
-        gp_draws[gp_n - 1]++;
+        if (!gp_drill_active && gp_drill_fs && g_cur_fs_hash == gp_drill_fs) {
+            gp_drill_active = true;
+            gp_drill_idx = 0;
+        }
+        if (gp_drill_active && gp_drill_idx < 64) {
+            gp_drill_idx++;
+            gp_is_drill[gp_n - 1] = 1;
+            int gm = (pr->vi->uses_gmem || pr->fi->uses_gmem) ? 1 : 0;
+            snprintf(gp_label[gp_n - 1], sizeof gp_label[0],
+                     "drill draw #%u fs %016llx vs=%llx fs=%llx cnt=%u inst=%u ds=%02x%02x%02x bl=%02x gm=%d tex=%u",
+                     gp_drill_idx, (unsigned long long)g_cur_fs_hash,
+                     (unsigned long long)st.program->stages[0].code_addr,
+                     (unsigned long long)st.program->stages[1].code_addr,
+                     use_index ? icount : count, inst,
+                     (unsigned)st.ds[0], (unsigned)st.ds[1], (unsigned)st.ds[2],
+                     (unsigned)st.color_state[0], gm, (unsigned)pr->fi->ntex);
+            gp_draws[gp_n - 1] = 1;
+            vk_end_pass();
+            st.rt_dirty = true;
+        } else {
+            if (!gp_draws[gp_n - 1]) {  // first draw of the row: its fragment shader hash
+                gp_first_fs[gp_n - 1] = g_cur_fs_hash;
+                size_t l = strlen(gp_label[gp_n - 1]);
+                snprintf(gp_label[gp_n - 1] + l, sizeof gp_label[0] - l, ", first fs %016llx", (unsigned long long)g_cur_fs_hash);
+            }
+            gp_draws[gp_n - 1]++;
+        }
     }
 }
 
@@ -14109,6 +14154,7 @@ static void exec_list(uint64_t handle, int depth) {
             if (always < 0) always = getenv("ODYSSEY_VK_PASS_RESTART") != NULL;
             if (always || memcmp(&prev, &next, sizeof prev)) {
                 if (pclear.active) flush_pending_clear();
+                gp_drill_active = false;
                 st.rt = next;
                 st.rt_dirty = true;
             }
