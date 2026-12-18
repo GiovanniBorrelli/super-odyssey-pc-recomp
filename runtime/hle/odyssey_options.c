@@ -306,12 +306,27 @@ static void leave(Cpu *c, uint64_t self, uint64_t layout, uint64_t list, uint64_
     guest_fn(c, g_a->set_nerve, self, g_a->nrv_wait_end, 0);
 }
 
-// Rows the game's parts may still hold the names of (a value rolling as its page changed): freed a few later
+// Rows the game's parts may still hold the names of (a value rolling as its page changed): freed only once they have
+// been out of use for 3 s. (1.4.6 - 1.4.10 freed them four pages later: a value held left or right makes a page per
+// step, ever faster, so the game's RollParts (exeRollIn -> al::setPaneString) read a value's name from a freed page -
+// crashes scrolling DLSS sharpness (#323) and Walk speed (#328) on the d-pad.) ODYSSEY_OPTIONS_RETIRE=4: the old count.
 static void retire(GamePage *p) {
-    static GamePage *old[4];
-    static int k;
+    enum { N = 512 };
+    static GamePage *old[N];
+    static uint64_t at[N];
+    static int k, env = -2;
+    if (env == -2) env = getenv("ODYSSEY_OPTIONS_RETIRE") ? atoi(getenv("ODYSSEY_OPTIONS_RETIRE")) : 0;
     if (!p) return;
-    game_page_free(old[k]), old[k] = p, k = (k + 1) % 4;
+    uint64_t now = plat_now_ns();
+    if (env > 0) {  // (test: the old ring of that many)
+        int i = k % (env < N ? env : N);
+        game_page_free(old[i]), old[i] = p, k++;
+        return;
+    }
+    for (int i = 0; i < N; i++)  // (the ones out of use long enough)
+        if (old[i] && now - at[i] > 3000000000ull) game_page_free(old[i]), old[i] = NULL;
+    // (the ring full - more than ~8 s of steps at the fastest: the oldest goes)
+    game_page_free(old[k]), old[k] = p, at[k] = now, k = (k + 1) % N;
 }
 
 static void cats_step(Cpu *c, uint64_t self) {
