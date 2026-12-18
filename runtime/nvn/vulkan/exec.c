@@ -10431,6 +10431,15 @@ static float bloom_high(void) {
     return q >= 2 ? 2.0f : q == 1 ? 1.0f : 0.0f;
 }
 
+// The HDR composite's variant does something (Bloom quality High / Off, Motion blur Off, HDR, the grading): the
+// one-target composite (draw_ comp_one) gets it only then - with the defaults it stays the prepared program, as before.
+static void comp_hdr_params(float k[20]);
+static bool comp_variant_wanted(void) {
+    float k[20];
+    comp_hdr_params(k);
+    return bloom_high() != 0.0f || !g_settings.motion_blur || k[0] != 0.0f;
+}
+
 // The distant view's smooth enlargement (maxwell/translate.c farSample) follows Bloom quality High;
 // ODYSSEY_FARVIEW_QUALITY=0/1 overrides (tests); 2 = a B-spline (softer), 3 = decoded but bilinear.
 // ODYSSEY_FARVIEW_SEQ=<frame>,<mode>,<mode>,... (tests): those modes in turn, each for two frames from that frame
@@ -11167,6 +11176,7 @@ static void draw_(CmdRec *r, bool indexed) {
     // too: the program table keys on it)
     g_hud_draw_filter = ui_mark ? hud_filter_strength() : 0.0f;
     if (g_hud_draw_filter > 0) vkey.hud_filter = fkey.hud_filter = 1;
+    bool comp_one = false;  // (a one-target version of it: checked once its program is known)
     {   // The game's HDR composite (scene + glow, tone mapped): the full-screen draw into the picture (R11G11B10F,
         // NVN format 0x3d) and its luma (R8, 0x1). Found by that rather than by its code: it has a dozen versions -
         // by kingdom, and while the camera turns - and two known by hash left Bloom quality and Motion blur doing
@@ -11177,6 +11187,14 @@ static void draw_(CmdRec *r, bool indexed) {
         if (comp_on && c0 && c1 && c0->format == 0x3d && c1->format == 0x1 && c0->width == c1->width &&
             c0->height == c1->height && g_draw_fullscreen)
             vkey.glow_comp = fkey.glow_comp = 1;
+        // Without the game's FXAA after it (an anti-aliasing of ours, DLSS, FSR 3 / 4 or XeSS: hle/odyssey_warp.c
+        // game_fxaa, 1.4.6 on) the game draws another version of it: into the picture alone, no luma. Bloom Off / High,
+        // Motion blur Off, HDR and the grading then did nothing once a scene was 60 frames in (#322, #124): that one is
+        // recognised below by its inputs, once its program is known. ODYSSEY_GLOW_COMPOSITE1=0: not (tests).
+        static int one_on = -1;
+        if (one_on < 0) { const char *e = getenv("ODYSSEY_GLOW_COMPOSITE1"); one_on = !e || atoi(e) != 0; }
+        comp_one = comp_on && one_on && !fkey.glow_comp && st.rt.ncolor == 1 && st.rt.color[0] &&
+                   st.rt.color[0]->format == 0x3d && g_draw_fullscreen && comp_variant_wanted();
     }
     bool want_soft = false;  // (picked below, once the program's own shadow textures are known)
     {   // Shadow edges Soft (settings shadow_soft; ODYSSEY_SOFT_SHADOW=0/1 overrides, tests): the variant whose shadow-map
@@ -11220,6 +11238,32 @@ static void draw_(CmdRec *r, bool indexed) {
         }
     }
     Prog *pr = get_program(st.program, &vkey, &fkey);
+    if (comp_one && pr && pr->fi) {
+        // (the one-target composite: an R11G11B10F scene input of the picture's own size and a glow of a quarter of it)
+        uint32_t w = st.rt.color[0]->width, h = st.rt.color[0]->height;
+        bool sharp = false, glow = false;
+        for (int i = 0; i < pr->fi->ntex && i < 64; i++) {
+            NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
+            if (!t || t->format != 0x3f || pr->fi->tex[i].type != TEXTYPE_2D) continue;
+            sharp |= t->width == w && t->height == h;
+            glow |= t->width * 4 == w && t->height * 4 == h;
+        }
+        if (sharp && glow) {
+            vkey.glow_comp = fkey.glow_comp = 1;
+            Prog *pc = get_program(st.program, &vkey, &fkey);
+            if (pc) pr = pc;
+            else vkey.glow_comp = fkey.glow_comp = 0;
+            static Prog *logged[16];  // (the first ones, once each)
+            static int n;
+            bool seen = false;
+            for (int i = 0; i < n; i++) seen |= logged[i] == pc;
+            if (pc && !seen && n < 16) {
+                logged[n++] = pc;
+                LOG("[bloom] the HDR composite without the game's FXAA: fs %llx (frame %llu)\n",
+                    (unsigned long long)pc->code[1], (unsigned long long)renderer_present_count());
+            }
+        }
+    }
     // Shadow edges Soft: only a fragment program with a shadow-map compare changes (translate.c: c->soft_shadow is used
     // there alone). Set on every draw's keys, vertex and fragment, it made a variant of every program the game draws -
     // none of them in the shader preparation, which makes the default ones: a new player with Soft on translated
