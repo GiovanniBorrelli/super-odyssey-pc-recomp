@@ -443,9 +443,14 @@ void vk_device_fault_report(void) {
             (unsigned long long)vend[i].vendorFaultData);
 }
 
-static bool dyn_state_wanted(uint32_t vendor, uint32_t api_version) {
+static bool dyn_state_wanted(uint32_t vendor, uint32_t api_version, uint32_t driver) {
     const char *e = getenv("ODYSSEY_DYN_STATE");
     if (e && *e) return atoi(e) != 0;
+    // NVIDIA's own driver on Vulkan 1.2 (the 470 line, Kepler cards; #326 GTX 765M on Linux): it crashed in
+    // vkCreateGraphicsPipelines at the first draw (libnvidia-glcore reading 0x10) with dynamic vertex input on; NVK on
+    // the same card ran with it. Its driverVersion is major << 22 (470 -> 0x75c...); NVK's (vendor 0x10de too) is
+    // Mesa's (25 << 22 ...), so it keeps them.
+    if (vendor == 0x10de && api_version < VK_API_VERSION_1_3 && (driver >> 22) >= 100) return false;
 #ifdef _WIN32
     // Intel's legacy Windows drivers (Vulkan 1.3.215, HD / UHD 620, #183) advertise
     // VK_EXT_vertex_input_dynamic_state but drop multi-attribute 3D geometry while drawing 2D HUD.
@@ -677,7 +682,7 @@ static void create_device(void) {
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT vids_en = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT};
     bool has_eds3 = false, has_vids = false, want_dyn_dc = false;
-    if (dyn_state_wanted(g_vk.props.vendorID, g_vk.props.apiVersion)) {
+    if (dyn_state_wanted(g_vk.props.vendorID, g_vk.props.apiVersion, g_vk.props.driverVersion)) {
         // (ODYSSEY_DYN_EDS3=0 / ODYSSEY_DYN_VI=0: one of the two off, to tell which a driver gets wrong)
         if (has_ext(ep, ne, VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME) && !(getenv("ODYSSEY_DYN_EDS3") && !atoi(getenv("ODYSSEY_DYN_EDS3")))) {
             VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &eds3_have};
@@ -3103,7 +3108,7 @@ static void prep_identity(char out[128]) {
         VkPhysicalDeviceProperties best = {0};
         if (probe_best_gpu(&best) && best.vendorID)
             snprintf(id, sizeof id, "gpu %04x:%04x driver %u shaders %s.%d pbin %d dyn %d%s", best.vendorID, best.deviceID, best.driverVersion,
-                     PREP_ID, PREP_REV, pbin_wanted(best.vendorID), (int)dyn_state_wanted(best.vendorID, best.apiVersion),
+                     PREP_ID, PREP_REV, pbin_wanted(best.vendorID), (int)dyn_state_wanted(best.vendorID, best.apiVersion, best.driverVersion),
                      legacy_renderpass_wanted(best.vendorID, best.apiVersion, best.driverVersion) ? " rp 1" : "");
     }
     memcpy(out, id, 128);
