@@ -455,7 +455,11 @@ static bool dyn_state_wanted(uint32_t vendor, uint32_t api_version, uint32_t dri
     // Intel's legacy Windows drivers (Vulkan 1.3.215, HD / UHD 620, #183) advertise
     // VK_EXT_vertex_input_dynamic_state but drop multi-attribute 3D geometry while drawing 2D HUD.
     // Keep dynamic vertex input / EDS3 off on pre-1.3.250 Intel Windows drivers unless forced.
-    if (vendor == 0x8086 && api_version < VK_MAKE_API_VERSION(0, 1, 3, 250)) return false;
+    // (The current one too, Vulkan 1.4.323 on an Iris Xe, #271: no Mario in the title screen and pause menu, a black
+    // pause background, no map background - the menus' 3D models among 2D layouts, the same loss - since 1.3.0, which
+    // brought these states; 1.2.5, without them, drew the menus. Off on every Intel Windows driver, as 1.2.5 ran.
+    // ODYSSEY_DYN_STATE=1 turns them back on; ODYSSEY_DYN_VI=0 / ODYSSEY_DYN_EDS3=0 tell which of the two it is.)
+    if (vendor == 0x8086) return false;
     // AMD's older Windows driver line for RX 400/500 and Vega (Vulkan 1.3.260 in 26.11.2, #260 / #257 RX 570): 1.3.0
     // drew the world broken there and 1.3.2 lost the device right after Play; 1.2.5, which had none of these states,
     // ran. The current line (RDNA, Vulkan 1.4) runs them (Radeon 780M, validation layer clean).
