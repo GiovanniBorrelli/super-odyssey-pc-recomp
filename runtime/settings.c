@@ -44,6 +44,7 @@ const char *settings_current_file(void) { return settings_file(); }
 Settings g_settings = {
     .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
     .volume = 1.0f,
+    .volume_music = 100, .volume_sfx = 100,
     .reverb = true,
     .movie_audio = true,
     .discord_presence = false,  // (off until the player turns it on - owner 2026-11-17)
@@ -523,6 +524,8 @@ void settings_load(void) {
         else if (!strcmp(key, "monitor")) { int m = atoi(val); g_settings.monitor = m >= 0 && m <= 64 ? m : 0; }
         else if (!strcmp(key, "mod_off")) settings_set_mod_off(val, true);
         else if (!strcmp(key, "volume")) g_settings.volume = (float)atof(val);
+        else if (!strcmp(key, "volume_music")) { int v = atoi(val); g_settings.volume_music = v < 0 ? 0 : v > 200 ? 200 : v; }
+        else if (!strcmp(key, "volume_sfx")) { int v = atoi(val); g_settings.volume_sfx = v < 0 ? 0 : v > 200 ? 200 : v; }
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
         else if (!strcmp(key, "audio_output"))
             g_settings.audio_output = !strcmp(val, "stereo") ? AUDIO_OUT_STEREO : !strcmp(val, "5.1") ? AUDIO_OUT_SURROUND : AUDIO_OUT_AUTO;
@@ -789,6 +792,7 @@ void settings_save(void) {
     }
     fprintf(f, "monitor = %d\n", g_settings.monitor);
     fprintf(f, "volume = %.2f\n", g_settings.volume);
+    fprintf(f, "volume_music = %d\nvolume_sfx = %d\n", g_settings.volume_music, g_settings.volume_sfx);
     fprintf(f, "reverb = %d\n", g_settings.reverb);
     fprintf(f, "audio_output = %s\n", g_settings.audio_output == AUDIO_OUT_STEREO ? "stereo" :
                                       g_settings.audio_output == AUDIO_OUT_SURROUND ? "5.1" : "auto");
@@ -1047,7 +1051,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y); KEEP(snapshot_camera); KEEP(stick_camera_x); KEEP(stick_camera_y);
     KEEP(sherm_aim_x); KEEP(sherm_aim_y);
     KEEP(stick_camera_invert_x); KEEP(stick_camera_invert_y); KEEP(prompts); KEEP(language); KEEP(menu_language);
-    KEEP(monitor); KEEP(volume); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(reduce_motion); KEEP(menu_dark); KEEP(menu_guide_button); KEEP(check_updates); KEEP(discord_presence);
+    KEEP(monitor); KEEP(volume); KEEP(volume_music); KEEP(volume_sfx); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(reduce_motion); KEEP(menu_dark); KEEP(menu_guide_button); KEEP(check_updates); KEEP(discord_presence);
     KEEP(online);
 #undef KEEP
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);

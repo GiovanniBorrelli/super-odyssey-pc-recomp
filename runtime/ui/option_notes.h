@@ -110,7 +110,9 @@ static const OptionNote k_option_notes[] = {
     {"Preload area shaders (more RAM)", "Prepares all of an area's shaders as soon as it loads.",
      "Off (the default): it uses a lot of memory."},
     // ---- Audio
-    {"Volume", "The game's volume.", "100% (the default)."},
+    {"Master volume", "The volume of the whole game.", "100% (the default)."},
+    {"Music", "The game's music: the title screen and the radio, too.", "100% (the default)."},
+    {"Sound effects & voices", "Footsteps, menu sounds, hits and characters' voices.", "100% (the default)."},
     {"Audio output", "Stereo or 5.1 surround sound.", "What your sound device has (the default)."},
     {"Reverb", "The echo in caves and big rooms, as on the Switch.", "On (the default)."},
     {"Movie audio", "Sound in the game's videos.", "On (the default)."},

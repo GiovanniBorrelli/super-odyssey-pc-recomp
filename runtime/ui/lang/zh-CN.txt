@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| 声音
 Volume ||| 音量
 The game's volume. 100% is the game's own level; above it, louder. ||| 游戏音量。100% 为游戏本身的水准；更高则更响。
+Master volume ||| 总音量
+Music ||| 音乐
+Sound effects & voices ||| 音效和语音
+The volume of the whole game. Music and sound effects are set on top of it. ||| 整个游戏的音量。音乐和音效在此基础上调节。
+The game's music, the title screen and the radio, on top of the master volume. ||| 游戏音乐，包括标题画面和收音机。在总音量基础上调节。
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| 脚步声、菜单声音、击中声和角色语音。在总音量基础上调节。
+The volume of the whole game. ||| 整个游戏的音量。
+The game's music: the title screen and the radio, too. ||| 游戏音乐：标题画面和收音机也包括在内。
+Footsteps, menu sounds, hits and characters' voices. ||| 脚步声、菜单声音、击中声和角色语音。
 Reverb ||| 混响
 The game's echo effect in caves and big rooms. ||| 游戏在洞穴和大厅中的回声效果。
 Movie audio ||| 视频音频

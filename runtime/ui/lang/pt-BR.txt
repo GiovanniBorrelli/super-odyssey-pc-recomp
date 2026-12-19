@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| Som
 Volume ||| Volume
 The game's volume. 100% is the game's own level; above it, louder. ||| O volume do jogo. 100% é o nível do próprio jogo; acima disso, mais alto.
+Master volume ||| Volume geral
+Music ||| Música
+Sound effects & voices ||| Efeitos sonoros e vozes
+The volume of the whole game. Music and sound effects are set on top of it. ||| O volume de todo o jogo. A música e os efeitos sonoros são ajustados sobre ele.
+The game's music, the title screen and the radio, on top of the master volume. ||| A música do jogo, da tela-título e do rádio, ajustada sobre o volume geral.
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| Passos, sons de menu, impactos e vozes dos personagens, ajustados sobre o volume geral.
+The volume of the whole game. ||| O volume de todo o jogo.
+The game's music: the title screen and the radio, too. ||| A música do jogo: a tela-título e o rádio também.
+Footsteps, menu sounds, hits and characters' voices. ||| Passos, sons de menu, impactos e vozes dos personagens.
 Reverb ||| Reverberação
 The game's echo effect in caves and big rooms. ||| O efeito de eco do jogo em cavernas e salas grandes.
 Movie audio ||| Áudio dos vídeos

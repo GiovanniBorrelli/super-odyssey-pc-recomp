@@ -106,6 +106,8 @@ typedef struct {
     bool deband;         // smooth gradients: the game's final picture in half floats, dithered into the window (Vulkan:
                          // nvn/vulkan/textures.c vk_deband)
     float volume;        // master volume, 1 = 100%
+    int volume_music;    // the game's music (title screen, radio), percent (0-200), on top of the master volume
+    int volume_sfx;      // sound effects and voices, percent (0-200), on top of the master volume
     bool reverb;         // the audio renderer's reverb effect
     int audio_output;    // AUDIO_OUT_*: what the game is told the TV has (services/audio.c audio_channels, #35)
     bool movie_audio;

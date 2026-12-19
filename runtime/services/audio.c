@@ -907,6 +907,10 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
             for (uint32_t i = 0; i < s->bufs; i++)
                 for (uint32_t j = 0; j < t->bufs; j++) {
                     float g = s->volume * s->vol[i * MIXBUF_MAX + j];
+                    // The game's own music bus (mix 3) and its sound effects and voices (mixes 1-2) get the Music and
+                    // Sound effects & voices sliders, on top of the master volume (menu > Sound).
+                    if (m == 3) g *= g_settings.volume_music / 100.0f;
+                    else if (m == 1 || m == 2) g *= g_settings.volume_sfx / 100.0f;
                     if (g == 0) continue;
                     float *src = s->buf + i * N, *o = t->buf + j * N;
                     for (uint32_t k = 0; k < N; k++) o[k] += src[k] * g;

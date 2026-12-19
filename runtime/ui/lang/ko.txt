@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| 사운드
 Volume ||| 볼륨
 The game's volume. 100% is the game's own level; above it, louder. ||| 게임의 볼륨입니다. 100%가 게임 자체의 음량이며, 그보다 높으면 더 커집니다.
+Master volume ||| 전체 볼륨
+Music ||| 음악
+Sound effects & voices ||| 효과음과 음성
+The volume of the whole game. Music and sound effects are set on top of it. ||| 게임 전체의 볼륨입니다. 음악과 효과음은 이 값에 더해 조절됩니다.
+The game's music, the title screen and the radio, on top of the master volume. ||| 게임의 음악(타이틀 화면과 라디오 포함)입니다. 전체 볼륨에 더해 조절됩니다.
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| 발소리, 메뉴 소리, 타격음과 캐릭터 음성입니다. 전체 볼륨에 더해 조절됩니다.
+The volume of the whole game. ||| 게임 전체의 볼륨입니다.
+The game's music: the title screen and the radio, too. ||| 게임의 음악입니다. 타이틀 화면과 라디오도 포함합니다.
+Footsteps, menu sounds, hits and characters' voices. ||| 발소리, 메뉴 소리, 타격음과 캐릭터 음성입니다.
 Reverb ||| 잔향
 The game's echo effect in caves and big rooms. ||| 동굴이나 큰 방에서 나는 게임의 메아리 효과입니다.
 Movie audio ||| 영상 소리
